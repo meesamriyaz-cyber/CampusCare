@@ -1,0 +1,82 @@
+import 'dotenv/config';
+import http from 'http';
+import express from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createServer as createViteServer } from 'vite';
+import { initDatabase } from './server/db.js';
+import apiRouter from './server/routes/api.js';
+import { attachMessagingWebSocket } from './server/wsHub.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+async function startServer() {
+  await initDatabase();
+
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '1mb' }));
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  app.use('/api', apiRouter);
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  if (IS_PROD) {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.use((err, _req, res, _next) => {
+    if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400))) {
+      if (!res.headersSent) {
+        return res.status(400).json({ error: 'Malformed JSON request body.' });
+      }
+      return;
+    }
+    if (err && err.type === 'entity.too.large') {
+      if (!res.headersSent) {
+        return res.status(413).json({ error: 'Request payload is too large.' });
+      }
+      return;
+    }
+    console.error('[CampusCare Server Error]', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error.' });
+    }
+  });
+
+  const httpServer = http.createServer(app);
+  attachMessagingWebSocket(httpServer);
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`[CampusCare] MERN JavaScript server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start CampusCare server:', err);
+  process.exit(1);
+});

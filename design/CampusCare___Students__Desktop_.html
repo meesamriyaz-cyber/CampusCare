@@ -1,0 +1,410 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CampusCare — Students (Desktop)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="22aa70bb12b55074===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#047857',
+        'on-success': '#FFFFFF',
+        'success-container': '#D1FAE5',
+        'on-success-container': '#064E3B',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#1A146B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#312E81',
+        'light-on-primary-container': '#C3C0FF',
+        'light-secondary': '#AF300A',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FF6940',
+        'light-on-secondary-container': '#611300',
+        'light-tertiary': '#3E1A00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#5F2B00',
+        'light-on-tertiary-container': '#DE915E',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FCF8FF',
+        'light-on-background': '#1B1B21',
+        'light-surface': '#FCF8FF',
+        'light-surface-dim': '#DCD9E0',
+        'light-surface-bright': '#FCF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F6F2FA',
+        'light-surface-container': '#F0ECF4',
+        'light-surface-container-high': '#EAE7EF',
+        'light-surface-container-highest': '#E5E1E9',
+        'light-on-surface': '#1B1B21',
+        'light-surface-variant': '#E4E0EF',
+        'light-on-surface-variant': '#474651',
+        'light-outline': '#777682',
+        'light-outline-variant': '#C8C5D3',
+        'light-inverse-surface': '#303036',
+        'light-inverse-on-surface': '#F3EFF7',
+        'light-inverse-primary': '#C3C0FF',
+        'dark-primary': '#C3C0FF',
+        'dark-on-primary': '#272377',
+        'dark-primary-container': '#312E81',
+        'dark-on-primary-container': '#9C9AF4',
+        'dark-secondary': '#FFB5A1',
+        'dark-on-secondary': '#611300',
+        'dark-secondary-container': '#A12700',
+        'dark-on-secondary-container': '#FFB9A7',
+        'dark-tertiary': '#FFB688',
+        'dark-on-tertiary': '#512400',
+        'dark-tertiary-container': '#5F2B00',
+        'dark-on-tertiary-container': '#DE915E',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#131318',
+        'dark-on-background': '#E5E1E9',
+        'dark-surface': '#131318',
+        'dark-surface-dim': '#131318',
+        'dark-surface-bright': '#39383F',
+        'dark-surface-container-lowest': '#0E0E13',
+        'dark-surface-container-low': '#1B1B21',
+        'dark-surface-container': '#201F25',
+        'dark-surface-container-high': '#2A292F',
+        'dark-surface-container-highest': '#35343A',
+        'dark-on-surface': '#E5E1E9',
+        'dark-surface-variant': '#474651',
+        'dark-on-surface-variant': '#C8C5D3',
+        'dark-outline': '#918F9C',
+        'dark-outline-variant': '#474651',
+        'dark-inverse-surface': '#E5E1E9',
+        'dark-inverse-on-surface': '#303036',
+        'dark-inverse-primary': '#5654A8',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '14px',
+        'md': '14px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Playfair"', 'sans-serif'],
+        'headline': ['"Bricolage Grotesque"', 'sans-serif'],
+        'title': ['"Bricolage Grotesque"', 'sans-serif'],
+        'body': ['"Bricolage Grotesque"', 'sans-serif'],
+        'label': ['"Bricolage Grotesque"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair:wght@600;700&amp;family=Bricolage+Grotesque:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col bg-light-surface">
+    <!-- Floating Top Bar (Shell Parity) -->
+    <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-gutter-xl py-gutter-md">
+      <div class="max-w-[1240px] mx-auto flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="w-9 h-9 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">diversity_3</span>
+            </div>
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">CampusCare</span>
+          </div>
+
+          <div class="relative">
+            <select aria-label="Select campus" onchange="filterStudentsCampus(this.value)" class="appearance-none rounded-full bg-light-surface-container-lowest border border-light-outline-variant pl-gutter-md pr-8 py-gutter-xs font-body text-label-md text-light-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+              <option value="all">All 3 Campuses</option>
+              <option value="northwood">Northwood High</option>
+              <option value="cedar">Cedar Creek Middle</option>
+              <option value="maplewood">Maplewood Prep</option>
+            </select>
+            <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" aria-hidden="true">expand_more</span>
+          </div>
+        </div>
+
+        <nav aria-label="Main navigation" class="flex items-center gap-gutter-xs p-gutter-xs rounded-full bg-light-surface-container border border-light-outline-variant">
+          <a href="#overview" class="px-gutter-md py-gutter-xs rounded-full text-light-on-surface-variant hover:text-light-on-surface">
+            <span data-design-text-token="label-md" class="font-body text-label-md">Overview</span>
+          </a>
+          <a href="#students" aria-current="page" class="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-sm">
+            <span data-design-text-token="label-md" class="font-body text-label-md">Students</span>
+          </a>
+          <a href="#timetable" class="px-gutter-md py-gutter-xs rounded-full text-light-on-surface-variant hover:text-light-on-surface">
+            <span data-design-text-token="label-md" class="font-body text-label-md">Timetable</span>
+          </a>
+          <a href="#fees" class="px-gutter-md py-gutter-xs rounded-full text-light-on-surface-variant hover:text-light-on-surface">
+            <span data-design-text-token="label-md" class="font-body text-label-md">Fees</span>
+          </a>
+          <a href="#care" class="px-gutter-md py-gutter-xs rounded-full text-light-on-surface-variant hover:text-light-on-surface">
+            <span data-design-text-token="label-md" class="font-body text-label-md">Care Desk</span>
+          </a>
+        </nav>
+
+        <div class="flex items-center gap-gutter-sm">
+          <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+            <div role="tablist" aria-label="Role perspective" class="inline-flex items-center gap-gutter-xs p-gutter-xs rounded-full bg-light-surface-container border border-light-outline-variant">
+              <button role="tab" aria-selected="true" class="px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Admin</span>
+              </button>
+              <button role="tab" aria-selected="false" class="px-gutter-sm py-gutter-xs rounded-full text-light-on-surface-variant">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Faculty</span>
+              </button>
+              <button role="tab" aria-selected="false" class="px-gutter-sm py-gutter-xs rounded-full text-light-on-surface-variant">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Finance</span>
+              </button>
+              <button role="tab" aria-selected="false" class="px-gutter-sm py-gutter-xs rounded-full text-light-on-surface-variant">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Parent</span>
+              </button>
+            </div>
+          </div>
+          <div class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+            <span data-design-text-token="label-md" class="font-body text-label-md">ML</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Students Directory & Inspector -->
+    <main class="flex-1 max-w-[1240px] w-full mx-auto px-gutter-xl py-gutter-xl flex flex-col gap-gutter-lg">
+      <div class="flex flex-wrap items-end justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2,640 ENROLLED · 3 CAMPUSES</span>
+          <h1 data-design-text-token="display-lg" class="font-display text-display-lg text-light-on-surface">Student directory</h1>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <div class="relative">
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true">search</span>
+            <input type="search" placeholder="Search name or ID..." oninput="searchStudents(this.value)" class="pl-9 pr-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-body text-body-md text-light-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary w-64">
+          </div>
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">person_add</span>
+            <span data-design-text-token="label-lg" class="font-body text-label-lg">Enroll student</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 12-Col Split: Student Roster (7 cols) + Live Student Profile Inspector (5 cols) -->
+      <div class="grid grid-cols-12 gap-gutter-lg items-start">
+        <!-- Student Roster -->
+        <section aria-label="Student roster" class="col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-lg overflow-hidden">
+          <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant bg-light-surface-container-low flex items-center justify-between">
+            <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Active students</span>
+            <span id="stu-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">Showing 5 records</span>
+          </div>
+
+          <div id="stu-list" class="divide-y divide-light-outline-variant">
+            <button type="button" onclick="selectStudent(0, this)" class="stu-row w-full text-left px-gutter-lg py-gutter-md bg-light-surface-container-low flex items-center justify-between gap-gutter-md transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-sm">
+                <div class="w-10 h-10 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                  <span data-design-text-token="label-md" class="font-body text-label-md">MP</span>
+                </div>
+                <div>
+                  <p data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Maya Patel</p>
+                  <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">CC-1042 · Grade 10-B · Northwood High</p>
+                </div>
+              </div>
+              <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Present</span>
+              </span>
+            </button>
+
+            <button type="button" onclick="selectStudent(1, this)" class="stu-row w-full text-left px-gutter-lg py-gutter-md hover:bg-light-surface-container-low flex items-center justify-between gap-gutter-md transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-sm">
+                <div class="w-10 h-10 rounded-full bg-light-surface-variant text-light-primary flex items-center justify-center shrink-0">
+                  <span data-design-text-token="label-md" class="font-body text-label-md">LV</span>
+                </div>
+                <div>
+                  <p data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Lucas Vance</p>
+                  <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">CC-1189 · Grade 11-A · Northwood High</p>
+                </div>
+              </div>
+              <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-warning-container text-on-warning-container">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Late 8:38 AM</span>
+              </span>
+            </button>
+
+            <button type="button" onclick="selectStudent(2, this)" class="stu-row w-full text-left px-gutter-lg py-gutter-md hover:bg-light-surface-container-low flex items-center justify-between gap-gutter-md transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-sm">
+                <div class="w-10 h-10 rounded-full bg-light-surface-variant text-light-primary flex items-center justify-center shrink-0">
+                  <span data-design-text-token="label-md" class="font-body text-label-md">ZC</span>
+                </div>
+                <div>
+                  <p data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Zoe Chen</p>
+                  <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">CC-0874 · Grade 7-C · Cedar Creek Middle</p>
+                </div>
+              </div>
+              <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Present</span>
+              </span>
+            </button>
+
+            <button type="button" onclick="selectStudent(3, this)" class="stu-row w-full text-left px-gutter-lg py-gutter-md hover:bg-light-surface-container-low flex items-center justify-between gap-gutter-md transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-sm">
+                <div class="w-10 h-10 rounded-full bg-light-surface-variant text-light-primary flex items-center justify-center shrink-0">
+                  <span data-design-text-token="label-md" class="font-body text-label-md">EB</span>
+                </div>
+                <div>
+                  <p data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Ethan Brooks</p>
+                  <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">CC-0512 · Grade 4-A · Maplewood Prep</p>
+                </div>
+              </div>
+              <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Present</span>
+              </span>
+            </button>
+
+            <button type="button" onclick="selectStudent(4, this)" class="stu-row w-full text-left px-gutter-lg py-gutter-md hover:bg-light-surface-container-low flex items-center justify-between gap-gutter-md transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-sm">
+                <div class="w-10 h-10 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0">
+                  <span data-design-text-token="label-md" class="font-body text-label-md">PS</span>
+                </div>
+                <div>
+                  <p data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Priya Sharma</p>
+                  <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">CC-0931 · Grade 8-A · Cedar Creek Middle</p>
+                </div>
+              </div>
+              <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-error-container text-light-on-error-container">
+                <span data-design-text-token="label-md" class="font-body text-label-md">Excused</span>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Student Profile Inspector -->
+        <aside aria-label="Student profile details" class="col-span-5 bg-light-primary text-light-on-primary rounded-lg p-gutter-xl flex flex-col gap-gutter-lg">
+          <div class="flex items-center gap-gutter-md">
+            <div id="insp-avatar" class="w-14 h-14 rounded-full bg-light-surface-container-lowest text-light-primary flex items-center justify-center shrink-0">
+              <span data-design-text-token="headline-md" class="font-headline text-headline-md">MP</span>
+            </div>
+            <div>
+              <h2 id="insp-name" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-primary">Maya Patel</h2>
+              <p id="insp-meta" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-primary-container">CC-1042 · Northwood High · 10-B</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <div class="p-gutter-md rounded-md bg-light-primary-container">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-primary-container">Term attendance</span>
+              <p id="insp-att" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-primary tabular-nums mt-gutter-xs">97.4%</p>
+            </div>
+            <div class="p-gutter-md rounded-md bg-light-primary-container">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-primary-container">Term 2 fees</span>
+              <p id="insp-fee" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-primary tabular-nums mt-gutter-xs">Paid</p>
+            </div>
+          </div>
+
+          <div class="p-gutter-md rounded-md bg-light-primary-container flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-primary-container">Guardian &amp; Care Notes</span>
+            <p id="insp-guardian" data-design-text-token="body-md" class="font-body text-body-md text-light-on-primary">Rohan Patel · (555) 234-8812</p>
+            <p id="insp-care" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-primary-container">Bus Route #04 · No medical alerts</p>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm">
+            <button type="button" class="flex-1 py-gutter-sm rounded-full bg-light-surface-container-lowest text-light-primary">
+              <span data-design-text-token="label-md" class="font-body text-label-md">Message guardian</span>
+            </button>
+            <button type="button" class="flex-1 py-gutter-sm rounded-full bg-light-primary-container text-light-on-primary border border-light-on-primary-container">
+              <span data-design-text-token="label-md" class="font-body text-label-md">View transcript</span>
+            </button>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const students = [
+      { initials: 'MP', name: 'Maya Patel', meta: 'CC-1042 · Northwood High · 10-B', att: '97.4%', fee: 'Paid', guardian: 'Rohan Patel · (555) 234-8812', care: 'Bus Route #04 · No medical alerts' },
+      { initials: 'LV', name: 'Lucas Vance', meta: 'CC-1189 · Northwood High · 11-A', att: '91.2%', fee: '$1,250 due', guardian: 'Claire Vance · (555) 891-4402', care: 'Parent drop-off · Varsity track' },
+      { initials: 'ZC', name: 'Zoe Chen', meta: 'CC-0874 · Cedar Creek Middle · 7-C', att: '98.5%', fee: 'Paid', guardian: 'David Chen · (555) 442-1908', care: 'Bus Route #09 · Peanut allergy note' },
+      { initials: 'EB', name: 'Ethan Brooks', meta: 'CC-0512 · Maplewood Prep · 4-A', att: '96.0%', fee: 'Paid', guardian: 'Hannah Brooks · (555) 773-2291', care: 'After-school care until 5:00 PM' },
+      { initials: 'PS', name: 'Priya Sharma', meta: 'CC-0931 · Cedar Creek Middle · 8-A', att: '94.1%', fee: '$620 due', guardian: 'Ananya Sharma · (555) 619-3340', care: 'Excused dental appointment today' }
+    ];
+
+    function selectStudent(idx, btn) {
+      document.querySelectorAll('.stu-row').forEach(r => r.classList.remove('bg-light-surface-container-low'));
+      btn.classList.add('bg-light-surface-container-low');
+      const s = students[idx];
+      document.getElementById('insp-avatar').querySelector('span').textContent = s.initials;
+      document.getElementById('insp-name').textContent = s.name;
+      document.getElementById('insp-meta').textContent = s.meta;
+      document.getElementById('insp-att').textContent = s.att;
+      document.getElementById('insp-fee').textContent = s.fee;
+      document.getElementById('insp-guardian').textContent = s.guardian;
+      document.getElementById('insp-care').textContent = s.care;
+    }
+
+    function searchStudents(q) {
+      const term = q.toLowerCase();
+      let count = 0;
+      document.querySelectorAll('.stu-row').forEach(r => {
+        const match = r.textContent.toLowerCase().includes(term);
+        r.classList.toggle('hidden', !match);
+        if (match) count++;
+      });
+      document.getElementById('stu-count').textContent = `Showing ${count} record${count === 1 ? '' : 's'}`;
+    }
+
+    function filterStudentsCampus(c) {
+      const map = { northwood: 'Northwood', cedar: 'Cedar Creek', maplewood: 'Maplewood' };
+      const needle = map[c] || '';
+      let count = 0;
+      document.querySelectorAll('.stu-row').forEach(r => {
+        const match = !needle || r.textContent.includes(needle);
+        r.classList.toggle('hidden', !match);
+        if (match) count++;
+      });
+      document.getElementById('stu-count').textContent = `Showing ${count} record${count === 1 ? '' : 's'}`;
+    }
+  </script>
+
+
+</body></html>
