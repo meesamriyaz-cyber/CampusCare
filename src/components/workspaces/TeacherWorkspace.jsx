@@ -1,6 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { getSchoolRoleProfiles, TIMETABLE_BY_DAY } from '../../data/campusData';
 import { useCampus } from '../../context/CampusContext';
+import {
+  buildAttendanceExportData,
+  exportAttendanceCsv,
+} from '../../utils/attendanceExport';
+import { GoogleSheetsExportModal } from '../GoogleSheetsExportModal';
 import { LeaveStatusBadge, NoticesFeed } from './SharedWorkflowPanels';
 
 const TEACHER_TABS = [
@@ -49,9 +54,11 @@ export function TeacherWorkspace() {
     decideLeaveRequest,
     createNotice,
     deleteNotice,
+    showToast,
   } = useCampus();
 
   const [activeTab, setActiveTab] = useState('today');
+  const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [noteStudentId, setNoteStudentId] = useState(students[0]?.id || '');
   const [noteText, setNoteText] = useState('');
 
@@ -167,6 +174,35 @@ export function TeacherWorkspace() {
   const selectedSectionLabel = isSpecificSection
     ? SECTION_LABELS[effectiveSelectedSection]
     : allowedSectionOptions.map((sec) => SECTION_LABELS[sec]).join(' · ');
+
+  const exportPayload = useMemo(
+    () =>
+      buildAttendanceExportData({
+        school: activeSchool,
+        sectionLabel: hasAssignedClasses ? selectedSectionLabel : 'Unassigned',
+        rollStudents: scopedRollStudents,
+        rollSubmitted,
+        rollSubmittedAt,
+        teacherName: currentUser?.name || '',
+      }),
+    [
+      activeSchool,
+      hasAssignedClasses,
+      selectedSectionLabel,
+      scopedRollStudents,
+      rollSubmitted,
+      rollSubmittedAt,
+      currentUser?.name,
+    ]
+  );
+
+  const handleExportCsv = () => {
+    if (!hasAssignedClasses || scopedRollStudents.length === 0) return;
+    exportAttendanceCsv(exportPayload);
+    if (showToast) {
+      showToast(`Downloaded ${selectedSectionLabel} attendance roll as CSV.`);
+    }
+  };
 
   const handleSelectSection = (nextSec) => {
     setSelectedSection(nextSec);
@@ -444,6 +480,28 @@ export function TeacherWorkspace() {
                   className="px-gutter-lg py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-primary hover:bg-light-surface-variant disabled:opacity-70 font-body text-label-md cursor-pointer"
                 >
                   {rollSubmitted ? 'Roll submitted' : 'Submit morning roll'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasAssignedClasses || scopedRollStudents.length === 0}
+                  onClick={handleExportCsv}
+                  className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded-full bg-light-primary-container text-light-on-primary hover:opacity-90 disabled:opacity-50 font-body text-label-md cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    download
+                  </span>
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasAssignedClasses || scopedRollStudents.length === 0}
+                  onClick={() => setSheetsModalOpen(true)}
+                  className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded-full bg-light-primary-container text-light-on-primary hover:opacity-90 disabled:opacity-50 font-body text-label-md cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    table_view
+                  </span>
+                  <span>Google Sheet</span>
                 </button>
               </div>
             </article>
@@ -1098,6 +1156,17 @@ export function TeacherWorkspace() {
           onDelete={deleteNotice}
         />
       )}
+
+      <GoogleSheetsExportModal
+        open={sheetsModalOpen}
+        onClose={() => setSheetsModalOpen(false)}
+        payload={exportPayload}
+        onExported={(result) => {
+          if (showToast) {
+            showToast(`Exported "${result.title}" to Google Sheets.`);
+          }
+        }}
+      />
     </main>
   );
 }

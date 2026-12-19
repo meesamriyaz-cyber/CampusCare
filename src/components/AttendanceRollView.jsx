@@ -1,5 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useCampus } from '../context/CampusContext';
+import {
+  buildAttendanceExportData,
+  exportAttendanceCsv,
+} from '../utils/attendanceExport';
+import { GoogleSheetsExportModal } from './GoogleSheetsExportModal';
 
 const SECTION_LABELS = {
   '10b': 'Class X-B',
@@ -18,7 +23,9 @@ export function AttendanceRollView() {
     markRemainingPresent,
     submitRoll,
     setView,
+    showToast,
   } = useCampus();
+  const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
 
   const isFaculty = role === 'faculty';
   const assignedSections = Array.isArray(currentUser?.assignedSections)
@@ -59,6 +66,34 @@ export function AttendanceRollView() {
         : activeSchool?.rollSectionLabel || 'Morning Class'
       : 'Unassigned';
 
+  const exportPayload = useMemo(
+    () =>
+      buildAttendanceExportData({
+        school: activeSchool,
+        sectionLabel,
+        rollStudents: visibleRollStudents,
+        rollSubmitted,
+        rollSubmittedAt,
+        teacherName: currentUser?.name || '',
+      }),
+    [
+      activeSchool,
+      sectionLabel,
+      visibleRollStudents,
+      rollSubmitted,
+      rollSubmittedAt,
+      currentUser?.name,
+    ]
+  );
+
+  const handleExportCsv = () => {
+    if (visibleRollStudents.length === 0) return;
+    exportAttendanceCsv(exportPayload);
+    if (showToast) {
+      showToast(`Downloaded ${sectionLabel} attendance roll as CSV.`);
+    }
+  };
+
   return (
     <main className="flex-1 max-w-[1240px] w-full mx-auto px-gutter-md md:px-gutter-xl py-gutter-md md:py-gutter-xl flex flex-col gap-gutter-lg">
       {/* Page Header + Quick Actions */}
@@ -85,6 +120,28 @@ export function AttendanceRollView() {
         </div>
 
         <div className="flex items-center gap-gutter-sm flex-wrap">
+          <button
+            type="button"
+            disabled={!hasAssignedClasses || visibleRollStudents.length === 0}
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low disabled:opacity-50 cursor-pointer font-body text-label-md"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              download
+            </span>
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            disabled={!hasAssignedClasses || visibleRollStudents.length === 0}
+            onClick={() => setSheetsModalOpen(true)}
+            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low disabled:opacity-50 cursor-pointer font-body text-label-md"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              table_view
+            </span>
+            <span>Google Sheet</span>
+          </button>
           <button
             type="button"
             disabled={!hasAssignedClasses || visibleRollStudents.length === 0}
@@ -287,6 +344,17 @@ export function AttendanceRollView() {
           </div>
         )}
       </section>
+
+      <GoogleSheetsExportModal
+        open={sheetsModalOpen}
+        onClose={() => setSheetsModalOpen(false)}
+        payload={exportPayload}
+        onExported={(result) => {
+          if (showToast) {
+            showToast(`Exported "${result.title}" to Google Sheets.`);
+          }
+        }}
+      />
     </main>
   );
 }
