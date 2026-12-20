@@ -1,9 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useCampus } from '../context/CampusContext';
 import {
   buildAttendanceExportData,
   exportAttendanceCsv,
 } from '../utils/attendanceExport';
+import {
+  formatCutoffLabel,
+  formatIsoDateForDisplay,
+  getTodayIsoDate,
+} from '../utils/dates';
 import { GoogleSheetsExportModal } from './GoogleSheetsExportModal';
 
 const SECTION_LABELS = {
@@ -16,9 +21,12 @@ export function AttendanceRollView() {
     activeSchool,
     role,
     currentUser,
+    todayIso,
     rollStudents,
-    rollSubmitted,
+    rollSubmissions,
     rollSubmittedAt,
+    settings,
+    fetchAttendanceByDate,
     setRollStudentStatus,
     markRemainingPresent,
     submitRoll,
@@ -26,6 +34,44 @@ export function AttendanceRollView() {
     showToast,
   } = useCampus();
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
+  const resolvedTodayIso = todayIso || getTodayIsoDate();
+  const [selectedDate, setSelectedDate] = useState(resolvedTodayIso);
+  const [historicalData, setHistoricalData] = useState(null);
+  const [loadingDate, setLoadingDate] = useState(false);
+
+  const isViewingToday = selectedDate === resolvedTodayIso;
+
+  useEffect(() => {
+    if (isViewingToday) {
+      setHistoricalData(null);
+      setLoadingDate(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingDate(true);
+    fetchAttendanceByDate(selectedDate)
+      .then((res) => {
+        if (!cancelled) setHistoricalData(res);
+      })
+      .catch((err) => {
+        if (!cancelled && showToast) {
+          showToast(err?.message || 'Unable to load attendance log for that date.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDate(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate, isViewingToday, fetchAttendanceByDate, showToast]);
+
+  const activeRollStudents = isViewingToday
+    ? rollStudents
+    : historicalData?.rollStudents || [];
+  const activeRollSubmissions = isViewingToday
+    ? rollSubmissions || {}
+    : historicalData?.rollSubmissions || {};
 
   const isFaculty = role === 'faculty';
   const assignedSections = Array.isArray(currentUser?.assignedSections)
@@ -49,11 +95,34 @@ export function AttendanceRollView() {
 
   const visibleRollStudents = !hasAssignedClasses
     ? []
-    : rollStudents.filter((s) => {
+    : activeRollStudents.filter((s) => {
         if (isFaculty && (!s.section || !allowedSectionOptions.includes(s.section))) return false;
         if (isSpecificSection && s.section !== effectiveSection) return false;
         return true;
       });
+
+  const relevantSections = isSpecificSection ? [effectiveSection] : allowedSectionOptions;
+  const activeSubmissionMeta = isSpecificSection
+    ? activeRollSubmissions[effectiveSection] || null
+    : null;
+  const currentRollSubmitted = isSpecificSection
+    ? Boolean(activeSubmissionMeta?.submitted)
+    : relevantSections.length > 0 &&
+      relevantSections.every((sec) => Boolean(activeRollSubmissions[sec]?.submitted));
+  const currentRollSubmittedAt = isSpecificSection
+    ? activeSubmissionMeta?.submittedAt || ''
+    : relevantSections
+        .map((sec) => activeRollSubmissions[sec]?.submittedAt)
+        .find(Boolean) || (isViewingToday ? rollSubmittedAt : '');
+  const currentRoomLine = isSpecificSection
+    ? [
+        rollSubmissions?.[effectiveSection]?.teacherName || activeSubmissionMeta?.submittedByName,
+        rollSubmissions?.[effectiveSection]?.room,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : activeSchool?.rollTeacherRoom || '';
+  const cutoffLabel = formatCutoffLabel(settings?.rollCutoff);
 
   const presentCount = visibleRollStudents.filter((s) => s.status === 'present').length;
   const lateCount = visibleRollStudents.filter((s) => s.status === 'late').length;
@@ -66,23 +135,77 @@ export function AttendanceRollView() {
         : activeSchool?.rollSectionLabel || 'Morning Class'
       : 'Unassigned';
 
+  const reloadHistoricalIfNeeded = async () => {
+    if (isViewingToday) return;
+    try {
+      const fresh = await fetchAttendanceByDate(selectedDate);
+      setHistoricalData(fresh);
+    } catch {
+      // handled elsewhere
+    }
+  };
+
+  const handleSetStatus = async (student, status) => {
+    try {
+      await setRollStudentStatus(
+        student.id,
+        status,
+        selectedDate,
+        student.section || (isSpecificSection ? effectiveSection : undefined)
+      );
+      await reloadHistoricalIfNeeded();
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
+  const handleMarkAllPresent = async () => {
+    try {
+      await markRemainingPresent(
+        isSpecificSection ? effectiveSection : undefined,
+        selectedDate
+      );
+      await reloadHistoricalIfNeeded();
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
+  const handleSubmitRoll = async () => {
+    try {
+      await submitRoll(isSpecificSection ? effectiveSection : undefined, selectedDate);
+      await reloadHistoricalIfNeeded();
+    } catch {
+      // toast handled by mutation
+    }
+  };
+
   const exportPayload = useMemo(
     () =>
       buildAttendanceExportData({
         school: activeSchool,
         sectionLabel,
         rollStudents: visibleRollStudents,
-        rollSubmitted,
-        rollSubmittedAt,
-        teacherName: currentUser?.name || '',
+        rollSubmitted: currentRollSubmitted,
+        rollSubmittedAt: currentRollSubmittedAt,
+        teacherName:
+          activeSubmissionMeta?.submittedByName ||
+          rollSubmissions?.[effectiveSection]?.teacherName ||
+          currentUser?.name ||
+          '',
+        dateStr: selectedDate,
       }),
     [
       activeSchool,
       sectionLabel,
       visibleRollStudents,
-      rollSubmitted,
-      rollSubmittedAt,
+      currentRollSubmitted,
+      currentRollSubmittedAt,
+      activeSubmissionMeta?.submittedByName,
+      rollSubmissions,
+      effectiveSection,
       currentUser?.name,
+      selectedDate,
     ]
   );
 
@@ -90,7 +213,7 @@ export function AttendanceRollView() {
     if (visibleRollStudents.length === 0) return;
     exportAttendanceCsv(exportPayload);
     if (showToast) {
-      showToast(`Downloaded ${sectionLabel} attendance roll as CSV.`);
+      showToast(`Downloaded ${sectionLabel} attendance roll (${selectedDate}) as CSV.`);
     }
   };
 
@@ -99,7 +222,7 @@ export function AttendanceRollView() {
       {/* Page Header + Quick Actions */}
       <div className="flex flex-wrap items-end justify-between gap-gutter-md">
         <div className="flex flex-col gap-gutter-xs">
-          <div className="flex items-center gap-gutter-sm">
+          <div className="flex items-center gap-gutter-sm flex-wrap">
             <button
               type="button"
               onClick={() => setView('overview')}
@@ -111,18 +234,39 @@ export function AttendanceRollView() {
               <span>Overview</span>
             </button>
             <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              · {activeSchool?.shortName?.toUpperCase()} · {activeSchool?.rollTeacherRoom?.toUpperCase()}
+              · {activeSchool?.shortName?.toUpperCase()}
+              {currentRoomLine ? ` · ${currentRoomLine.toUpperCase()}` : ''}
             </span>
           </div>
           <h1 className="font-display text-display-lg-mobile md:text-display-lg text-light-on-surface dark:text-dark-on-surface">
             {sectionLabel} Attendance roll
           </h1>
+          <p className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {isViewingToday
+              ? `Today · ${formatIsoDateForDisplay(selectedDate)}`
+              : `Register archive · ${formatIsoDateForDisplay(selectedDate)}`}
+          </p>
         </div>
 
         <div className="flex items-center gap-gutter-sm flex-wrap">
+          <label className="inline-flex items-center gap-gutter-xs px-gutter-md py-1.5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-mono text-mono-sm">
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              calendar_today
+            </span>
+            <input
+              type="date"
+              aria-label="Attendance date"
+              value={selectedDate}
+              max={resolvedTodayIso}
+              onChange={(e) => {
+                if (e.target.value) setSelectedDate(e.target.value);
+              }}
+              className="bg-transparent focus:outline-none cursor-pointer font-mono text-mono-sm"
+            />
+          </label>
           <button
             type="button"
-            disabled={!hasAssignedClasses || visibleRollStudents.length === 0}
+            disabled={!hasAssignedClasses || visibleRollStudents.length === 0 || loadingDate}
             onClick={handleExportCsv}
             className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low disabled:opacity-50 cursor-pointer font-body text-label-md"
           >
@@ -133,7 +277,7 @@ export function AttendanceRollView() {
           </button>
           <button
             type="button"
-            disabled={!hasAssignedClasses || visibleRollStudents.length === 0}
+            disabled={!hasAssignedClasses || visibleRollStudents.length === 0 || loadingDate}
             onClick={() => setSheetsModalOpen(true)}
             className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low disabled:opacity-50 cursor-pointer font-body text-label-md"
           >
@@ -144,8 +288,8 @@ export function AttendanceRollView() {
           </button>
           <button
             type="button"
-            disabled={!hasAssignedClasses || visibleRollStudents.length === 0}
-            onClick={() => markRemainingPresent(isSpecificSection ? effectiveSection : undefined)}
+            disabled={!hasAssignedClasses || visibleRollStudents.length === 0 || loadingDate}
+            onClick={handleMarkAllPresent}
             className="px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low disabled:opacity-50 cursor-pointer font-body text-label-lg"
           >
             {isSpecificSection
@@ -154,14 +298,22 @@ export function AttendanceRollView() {
           </button>
           <button
             type="button"
-            disabled={!hasAssignedClasses}
-            onClick={submitRoll}
+            disabled={!hasAssignedClasses || loadingDate}
+            onClick={handleSubmitRoll}
             className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container disabled:opacity-50 cursor-pointer font-body text-label-lg"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               fact_check
             </span>
-            <span>{rollSubmitted ? 'Roll submitted' : 'Submit roll'}</span>
+            <span>
+              {currentRollSubmitted
+                ? isSpecificSection
+                  ? `${SECTION_LABELS[effectiveSection]} submitted`
+                  : 'All rolls submitted'
+                : isSpecificSection
+                  ? `Submit ${SECTION_LABELS[effectiveSection]} roll`
+                  : 'Submit roll'}
+            </span>
           </button>
         </div>
       </div>
@@ -189,7 +341,8 @@ export function AttendanceRollView() {
             </button>
           )}
           {allowedSectionOptions.map((sec) => {
-            const count = rollStudents.filter((s) => s.section === sec).length;
+            const count = activeRollStudents.filter((s) => s.section === sec).length;
+            const secSubmitted = Boolean(activeRollSubmissions[sec]?.submitted);
             const active = effectiveSection === sec;
             return (
               <button
@@ -202,10 +355,19 @@ export function AttendanceRollView() {
                     : 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant'
                 }`}
               >
-                {SECTION_LABELS[sec]} ({count})
+                {SECTION_LABELS[sec]} ({count}){secSubmitted ? ' · ✓' : ''}
               </button>
             );
           })}
+          {!isViewingToday && (
+            <button
+              type="button"
+              onClick={() => setSelectedDate(resolvedTodayIso)}
+              className="ml-auto font-body text-label-md text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+            >
+              Return to today
+            </button>
+          )}
         </div>
       ) : (
         <div className="bg-warning-container/40 border border-light-outline-variant rounded-lg p-gutter-lg text-center">
@@ -253,16 +415,24 @@ export function AttendanceRollView() {
         aria-label="Student attendance list"
         className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg overflow-hidden"
       >
-        <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high flex items-center justify-between gap-gutter-sm">
+        <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high flex flex-wrap items-center justify-between gap-gutter-sm">
           <span className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">
-            Morning homeroom roster
+            {isViewingToday ? 'Morning homeroom roster' : `Attendance register · ${formatIsoDateForDisplay(selectedDate)}`}
           </span>
           <span
             className={`font-mono text-mono-sm ${
-              rollSubmitted ? 'text-success' : 'text-light-secondary dark:text-dark-secondary'
+              currentRollSubmitted ? 'text-success' : 'text-light-secondary dark:text-dark-secondary'
             }`}
           >
-            {rollSubmitted ? `VERIFIED · ${rollSubmittedAt || '8:32 AM'}` : 'CUTOFF 8:30 AM · OPEN'}
+            {loadingDate
+              ? 'LOADING REGISTER…'
+              : currentRollSubmitted
+                ? `VERIFIED${currentRollSubmittedAt ? ` · ${currentRollSubmittedAt}` : ''}${
+                    activeSubmissionMeta?.submittedByName ? ` · ${activeSubmissionMeta.submittedByName.toUpperCase()}` : ''
+                  }`
+                : isViewingToday
+                  ? `CUTOFF ${cutoffLabel.toUpperCase()} · OPEN`
+                  : 'NOT SUBMITTED'}
           </span>
         </div>
 
@@ -330,7 +500,7 @@ export function AttendanceRollView() {
                         <button
                           key={state}
                           type="button"
-                          onClick={() => setRollStudentStatus(student.id, state)}
+                          onClick={() => handleSetStatus(student, state)}
                           className={`px-gutter-md py-gutter-xs rounded-full font-body text-label-md capitalize transition-colors duration-state-change cursor-pointer ${activeClass}`}
                         >
                           {state}

@@ -88,10 +88,12 @@ const SchoolSchema = new Schema(
     rollClassSize: { type: Number, default: 30 },
     rollSubmitted: { type: Boolean, default: false },
     rollSubmittedAt: { type: String, default: '' },
+    rollSubmissions: { type: Schema.Types.Mixed, default: () => ({}) },
     publishedSections: {
       '10b': { type: Boolean, default: false },
       '11a': { type: Boolean, default: false },
     },
+    timetable: { type: Schema.Types.Mixed, default: null },
     settings: { type: SchoolSettingsSchema, default: () => ({}) },
     branding: { type: SchoolBrandingSchema, default: () => ({}) },
     billing: { type: SchoolBillingSchema, default: () => ({}) },
@@ -160,6 +162,10 @@ const StudentSchema = new Schema(
     courses: { type: [CourseGradeSchema], default: [] },
     attendanceHistory: { type: [AttendanceHistorySchema], default: [] },
     advisorNotes: { type: [String], default: [] },
+    excursionFeePaid: { type: Boolean, default: false },
+    excursionFeePaidAt: { type: String, default: '' },
+    excursionSlipSigned: { type: Boolean, default: false },
+    excursionSlipSignedAt: { type: String, default: '' },
   },
   { timestamps: true }
 );
@@ -183,6 +189,8 @@ const RollStudentSchema = new Schema(
   {
     schoolId: { type: String, required: true, index: true },
     id: { type: String, required: true },
+    studentId: { type: String, default: '' },
+    section: { type: String, default: '' },
     initials: { type: String, required: true },
     name: { type: String, required: true },
     code: { type: String, required: true },
@@ -192,6 +200,33 @@ const RollStudentSchema = new Schema(
   { timestamps: true }
 );
 RollStudentSchema.index({ schoolId: 1, id: 1 }, { unique: true });
+
+const AttendanceEntrySchema = new Schema(
+  {
+    rollId: { type: String, required: true },
+    studentId: { type: String, default: '' },
+    name: { type: String, default: '' },
+    code: { type: String, default: '' },
+    gateDetail: { type: String, default: '' },
+    status: { type: String, enum: ['present', 'late', 'absent'], default: 'present' },
+  },
+  { _id: false }
+);
+
+const AttendanceLogSchema = new Schema(
+  {
+    schoolId: { type: String, required: true, index: true },
+    date: { type: String, required: true },
+    section: { type: String, required: true },
+    submitted: { type: Boolean, default: false },
+    submittedAt: { type: String, default: '' },
+    submittedById: { type: String, default: '' },
+    submittedByName: { type: String, default: '' },
+    entries: { type: [AttendanceEntrySchema], default: [] },
+  },
+  { timestamps: true }
+);
+AttendanceLogSchema.index({ schoolId: 1, date: 1, section: 1 }, { unique: true });
 
 const GradebookEntrySchema = new Schema(
   {
@@ -219,12 +254,12 @@ const FeeInvoiceSchema = new Schema(
     invoiceCode: { type: String, required: true },
     campusName: { type: String, required: true },
     feeHead: { type: String, default: 'Tuition Fee' },
-    dueDate: { type: String, default: 'Dec 18, 2026' },
+    dueDate: { type: String, default: '' },
     amount: { type: Number, required: true, min: 0 },
     status: {
       type: String,
-      enum: ['Overdue', 'Due Dec 18', 'Pending Verification', 'Paid'],
-      default: 'Due Dec 18',
+      enum: ['Overdue', 'Due', 'Due Dec 18', 'Pending Verification', 'Paid'],
+      default: 'Due',
     },
     paidDate: { type: String },
     paymentMode: { type: String, default: '' },
@@ -411,3 +446,5 @@ export const ConversationModel =
   mongoose.models.Conversation || mongoose.model('Conversation', ConversationSchema);
 export const MessageModel =
   mongoose.models.Message || mongoose.model('Message', MessageSchema);
+export const AttendanceLogModel =
+  mongoose.models.AttendanceLog || mongoose.model('AttendanceLog', AttendanceLogSchema);

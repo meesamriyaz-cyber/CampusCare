@@ -2,7 +2,16 @@ import React, { useState } from 'react';
 import { useCampus } from '../context/CampusContext';
 
 export function CareDeskView() {
-  const { activeSchool, role, careItems, addCareLogItem, updateCareItemStatus, isMutating, setView } = useCampus();
+  const {
+    activeSchool,
+    role,
+    careItems,
+    addCareLogItem,
+    updateCareItemStatus,
+    deleteCareItem,
+    isMutating,
+    setView,
+  } = useCampus();
   const canConfigure = role === 'school_admin' || role === 'admin';
   const canLogEntry = role === 'school_admin' || role === 'admin' || role === 'faculty' || role === 'finance';
   const [filter, setFilter] = useState('All');
@@ -10,6 +19,7 @@ export function CareDeskView() {
   const [category, setCategory] = useState('Note');
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
+  const [pendingDelete, setPendingDelete] = useState(null);
 
   const busCount = activeSchool?.metrics?.busFleetCount ?? 4;
 
@@ -194,56 +204,130 @@ export function CareDeskView() {
         </div>
 
         <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-          {visibleItems.map((item) => (
-            <div
-              key={item.id}
-              className="px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md"
-            >
-              <div>
-                <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                  {item.title}
-                </p>
-                <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  {item.subtitle} · {item.campusName}
-                </p>
-              </div>
-              <div className="flex items-center gap-gutter-sm shrink-0">
-                <span className="hidden sm:inline font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  {item.timestamp}
-                </span>
-                {canLogEntry ? (
-                  <select
-                    aria-label={`Status for ${item.title}`}
-                    disabled={isMutating}
-                    value={item.status}
-                    onChange={(e) => updateCareItemStatus(item.id, e.target.value)}
-                    className={`rounded-full px-gutter-sm py-1 font-body text-label-md cursor-pointer border border-transparent ${
-                      item.status === 'Open'
-                        ? 'bg-warning-container text-on-warning-container'
-                        : 'bg-success-container text-on-success-container'
-                    }`}
-                  >
-                    <option value="Open">Open</option>
-                    <option value="Verified">Verified</option>
-                    <option value="Cleared">Cleared</option>
-                    <option value="On Schedule">On Schedule</option>
-                  </select>
-                ) : (
-                  <span
-                    className={`px-gutter-sm py-gutter-xs rounded-full font-body text-label-md ${
-                      item.status === 'Open'
-                        ? 'bg-warning-container text-on-warning-container'
-                        : 'bg-success-container text-on-success-container'
-                    }`}
-                  >
-                    {item.status}
-                  </span>
-                )}
-              </div>
+          {visibleItems.length === 0 ? (
+            <div className="p-gutter-xl text-center">
+              <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {filter === 'All'
+                  ? 'No care desk entries logged yet.'
+                  : `No ${filter} entries in the live care feed right now.`}
+              </p>
             </div>
-          ))}
+          ) : (
+            visibleItems.map((item) => (
+              <div
+                key={item.id}
+                className="px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md"
+              >
+                <div className="min-w-0">
+                  <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface break-words">
+                    {item.title}
+                  </p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant break-words">
+                    {item.subtitle} · {item.campusName}
+                  </p>
+                </div>
+                <div className="flex items-center gap-gutter-sm shrink-0">
+                  <span className="hidden sm:inline font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {item.timestamp}
+                  </span>
+                  {canLogEntry ? (
+                    <>
+                      <select
+                        aria-label={`Status for ${item.title}`}
+                        disabled={isMutating}
+                        value={item.status}
+                        onChange={(e) => updateCareItemStatus(item.id, e.target.value)}
+                        className={`rounded-full px-gutter-sm py-1 font-body text-label-md cursor-pointer border border-transparent ${
+                          item.status === 'Open'
+                            ? 'bg-warning-container text-on-warning-container'
+                            : 'bg-success-container text-on-success-container'
+                        }`}
+                      >
+                        <option value="Open">Open</option>
+                        <option value="Verified">Verified</option>
+                        <option value="Cleared">Cleared</option>
+                        <option value="On Schedule">On Schedule</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={isMutating}
+                        onClick={() => setPendingDelete(item)}
+                        aria-label={`Remove ${item.title}`}
+                        className="w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-error-container flex items-center justify-center cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    </>
+                  ) : (
+                    <span
+                      className={`px-gutter-sm py-gutter-xs rounded-full font-body text-label-md ${
+                        item.status === 'Open'
+                          ? 'bg-warning-container text-on-warning-container'
+                          : 'bg-success-container text-on-success-container'
+                      }`}
+                    >
+                      {item.status}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </section>
+
+      {pendingDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-care-title"
+          className="no-print fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-gutter-md"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div
+            className="w-full max-w-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-gutter-xl flex flex-col gap-gutter-md shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-col gap-1">
+              <h2
+                id="delete-care-title"
+                className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface"
+              >
+                Remove care desk entry?
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                "{pendingDelete.title}" will be permanently removed from the Care Desk feed.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="px-gutter-lg py-gutter-xs rounded-full border border-light-outline-variant text-light-on-surface font-body text-label-md cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={async () => {
+                  try {
+                    await deleteCareItem(pendingDelete.id);
+                    setPendingDelete(null);
+                  } catch {
+                    // toast handled by mutation
+                  }
+                }}
+                className="px-gutter-lg py-gutter-xs rounded-full bg-light-error text-light-on-error font-body text-label-md cursor-pointer disabled:opacity-60"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

@@ -4,7 +4,9 @@ import {
   applyThemeVariables,
   DEFAULT_SCHOOL_SUMMARY,
   DEFAULT_SETTINGS,
+  TIMETABLE_BY_DAY,
 } from '../data/campusData';
+import { formatShortDateLabel, formatTimeLabel, getTodayIsoDate } from '../utils/dates';
 
 const CampusContext = createContext(null);
 const SCHOOL_SLUG_STORAGE_KEY = 'campuscare.schoolSlug';
@@ -897,6 +899,32 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to admit student.'),
   });
 
+  const updateStudentMutation = useMutation({
+    mutationFn: ({ studentId, ...payload }) =>
+      apiRequest(`/api/students/${encodeURIComponent(studentId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (result) => {
+      syncSnapshotCaches(result.snapshot);
+      showToast(`${result.student?.name || 'Student'} record updated and synced.`);
+    },
+    onError: (err) => showToast(err.message || 'Unable to update student record.'),
+  });
+
+  const deleteStudentMutation = useMutation({
+    mutationFn: (studentId) =>
+      apiRequest(`/api/students/${encodeURIComponent(studentId)}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: (nextSnap) => {
+      syncSnapshotCaches(nextSnap);
+      setSelectedStudentId(nextSnap?.students?.[0]?.id || '');
+      showToast('Student withdrawn and removed from roll & gradebook.');
+    },
+    onError: (err) => showToast(err.message || 'Unable to withdraw student.'),
+  });
+
   const addNoteMutation = createWorkspaceMutation(
     ({ studentId, note }) =>
       apiRequest(`/api/students/${encodeURIComponent(studentId)}/notes`, {
@@ -912,42 +940,99 @@ export function CampusProvider({ children }) {
     'Advisor note saved to student care record.'
   );
 
+  const fetchAttendanceByDate = useCallback(
+    (dateStr) =>
+      apiRequest(`/api/attendance?date=${encodeURIComponent(dateStr || getTodayIsoDate())}`),
+    [apiRequest]
+  );
+
   const rollStatusMutation = createWorkspaceMutation(
-    ({ id, status }) =>
+    ({ id, status, date, section }) =>
       apiRequest(`/api/roll/${encodeURIComponent(id)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, date, section }),
       }),
-    (prev, { id, status }) => ({
-      ...prev,
-      rollStudents: prev.rollStudents.map((s) => (s.id === id ? { ...s, status } : s)),
-    })
+    (prev, { id, status, date }) => {
+      const todayIso = prev.todayIso || getTodayIsoDate();
+      if (date && date !== todayIso) return prev;
+      return {
+        ...prev,
+        rollStudents: prev.rollStudents.map((s) => (s.id === id ? { ...s, status } : s)),
+      };
+    }
   );
 
   const markAllPresentMutation = createWorkspaceMutation(
-    (section) =>
-      apiRequest('/api/roll/mark-all-present', {
+    (vars) => {
+      const section = typeof vars === 'string' ? vars : vars?.section;
+      const date = typeof vars === 'object' ? vars?.date : undefined;
+      return apiRequest('/api/roll/mark-all-present', {
         method: 'POST',
-        body: section ? JSON.stringify({ section }) : undefined,
-      }),
-    (prev, section) => ({
-      ...prev,
-      rollStudents: prev.rollStudents.map((s) =>
-        !section || s.section === section ? { ...s, status: 'present' } : s
-      ),
-    }),
-    `Students marked present.`
+        body: JSON.stringify({ section: section || undefined, date: date || undefined }),
+      });
+    },
+    (prev, vars) => {
+      const section = typeof vars === 'string' ? vars : vars?.section;
+      const date = typeof vars === 'object' ? vars?.date : undefined;
+      const todayIso = prev.todayIso || getTodayIsoDate();
+      if (date && date !== todayIso) return prev;
+      return {
+        ...prev,
+        rollStudents: prev.rollStudents.map((s) =>
+          !section || s.section === section ? { ...s, status: 'present' } : s
+        ),
+      };
+    },
+    'Students marked present.'
   );
 
   const submitRollMutation = createWorkspaceMutation(
-    () => apiRequest('/api/roll/submit', { method: 'POST' }),
-    (prev) => ({
-      ...prev,
-      rollSubmitted: true,
-      rollSubmittedAt: '8:32 AM',
-      triageItems: prev.triageItems.map((t) => ({ ...t, nudged: true })),
-    }),
-    `${snapshot?.school?.rollSectionLabel || 'Morning'} roll verified and submitted.`
+    (vars) => {
+      const section = typeof vars === 'string' ? vars : vars?.section;
+      const date = typeof vars === 'object' ? vars?.date : undefined;
+      return apiRequest('/api/roll/submit', {
+        method: 'POST',
+        body: JSON.stringify({ section: section || undefined, date: date || undefined }),
+      });
+    },
+    (prev, vars) => {
+      const section = typeof vars === 'string' ? vars : vars?.section;
+      const date = typeof vars === 'object' ? vars?.date : undefined;
+      const todayIso = prev.todayIso || getTodayIsoDate();
+      if (date && date !== todayIso) return prev;
+      const nowTime = formatTimeLabel();
+      const targetSections = section ? [section] : Object.keys(prev.rollSubmissions || { '10b': {}, '11a': {} });
+      const nextSubmissions = { ...(prev.rollSubmissions || {}) };
+      for (const sec of targetSections) {
+        if (nextSubmissions[sec]) {
+          nextSubmissions[sec] = {
+            ...nextSubmissions[sec],
+            submitted: true,
+            submittedAt: nowTime,
+            submittedByName: currentUser?.name || nextSubmissions[sec].submittedByName || '',
+          };
+        }
+      }
+      const nextKeys = Object.keys(nextSubmissions);
+      const allDone = nextKeys.length > 0 && nextKeys.every((k) => Boolean(nextSubmissions[k]?.submitted));
+      return {
+        ...prev,
+        rollSubmissions: nextSubmissions,
+        rollSubmitted: allDone,
+        rollSubmittedAt: nowTime,
+        triageItems: prev.triageItems.map((t) => ({ ...t, nudged: true })),
+      };
+    },
+    (_nextSnap, vars) => {
+      const section = typeof vars === 'string' ? vars : vars?.section;
+      const label =
+        section === '11a'
+          ? 'Class XI-A'
+          : section === '10b'
+            ? 'Class X-B'
+            : snapshot?.school?.rollSectionLabel || 'Morning';
+      return `${label} roll verified and submitted.`;
+    }
   );
 
   const publishGradebookMutation = createWorkspaceMutation(
@@ -1009,6 +1094,26 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to create fee invoice.'),
   });
 
+  const createBulkInvoicesMutation = useMutation({
+    mutationFn: (input) =>
+      apiRequest('/api/invoices/bulk', { method: 'POST', body: JSON.stringify(input) }),
+    onSuccess: (res) => {
+      if (res?.snapshot) {
+        syncSnapshotCaches(res.snapshot);
+      }
+      const created = Number(res?.createdCount || 0);
+      const skipped = Number(res?.skippedCount || 0);
+      if (created === 0 && skipped > 0) {
+        showToast(`All ${skipped} student(s) already had this fee head — 0 created.`);
+      } else {
+        showToast(
+          `Issued ${created} fee challan${created === 1 ? '' : 's'}${skipped > 0 ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''}.`
+        );
+      }
+    },
+    onError: (err) => showToast(err.message || 'Unable to generate bulk class challans.'),
+  });
+
   const remindInvoiceMutation = createWorkspaceMutation(
     (id) => apiRequest(`/api/invoices/${encodeURIComponent(id)}/remind`, { method: 'POST' }),
     (prev, id) => ({
@@ -1044,7 +1149,9 @@ export function CampusProvider({ children }) {
       return {
         ...prev,
         invoices: prev.invoices.map((inv) =>
-          inv.id === id ? { ...inv, status: 'Paid', paidDate: 'Dec 18', paymentMode, reminded: false } : inv
+          inv.id === id
+            ? { ...inv, status: 'Paid', paidDate: formatShortDateLabel(), paymentMode, reminded: false }
+            : inv
         ),
       };
     },
@@ -1164,9 +1271,25 @@ export function CampusProvider({ children }) {
       }),
     onSuccess: (nextSnap, vars) => {
       syncSnapshotCaches(nextSnap);
-      showToast(`Leave request marked ${vars.status}.`);
+      showToast(
+        vars.status === 'Approved'
+          ? 'Leave approved. Gate pass / excused attendance updated automatically.'
+          : `Leave request marked ${vars.status}.`
+      );
     },
     onError: (err) => showToast(err.message || 'Unable to update leave request.'),
+  });
+
+  const withdrawLeaveRequestMutation = useMutation({
+    mutationFn: (id) =>
+      apiRequest(`/api/leave-requests/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: (nextSnap) => {
+      syncSnapshotCaches(nextSnap);
+      showToast('Leave request withdrawn.');
+    },
+    onError: (err) => showToast(err.message || 'Unable to withdraw leave request.'),
   });
 
   const createNoticeMutation = useMutation({
@@ -1202,6 +1325,16 @@ export function CampusProvider({ children }) {
       showToast('Care desk entry logged.');
     },
     onError: (err) => showToast(err.message || 'Unable to log care desk entry.'),
+  });
+
+  const deleteCareMutation = useMutation({
+    mutationFn: (id) =>
+      apiRequest(`/api/care/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: (nextSnap) => {
+      syncSnapshotCaches(nextSnap);
+      showToast('Care desk entry removed.');
+    },
+    onError: (err) => showToast(err.message || 'Unable to remove care desk entry.'),
   });
 
   const updateCareStatusMutation = useMutation({
@@ -1298,15 +1431,67 @@ export function CampusProvider({ children }) {
     `${snapshot?.school?.shortName || 'School'} configuration saved.`
   );
 
+  const updateTimetableMutation = useMutation({
+    mutationFn: (nextTimetable) =>
+      apiRequest('/api/timetable', {
+        method: 'PUT',
+        body: JSON.stringify({ timetable: nextTimetable }),
+      }),
+    onSuccess: (nextSnap) => {
+      syncSnapshotCaches(nextSnap);
+      showToast('Master timetable and substitutions saved.');
+    },
+    onError: (err) => showToast(err.message || 'Unable to save timetable.'),
+  });
+
+  const resetTimetableMutation = useMutation({
+    mutationFn: () => apiRequest('/api/timetable/reset', { method: 'POST' }),
+    onSuccess: (nextSnap) => {
+      syncSnapshotCaches(nextSnap);
+      showToast('Timetable reset to default weekly schedule.');
+    },
+    onError: (err) => showToast(err.message || 'Unable to reset timetable.'),
+  });
+
   const payParentLabFeeMutation = createWorkspaceMutation(
-    () => apiRequest('/api/parent/pay-lab-fee', { method: 'POST' }),
-    (prev) => ({ ...prev, parentLabFeePaid: true }),
-    'Science practical & excursion fee (₹1,450) paid via UPI.'
+    (studentId) =>
+      apiRequest('/api/parent/pay-lab-fee', {
+        method: 'POST',
+        body: JSON.stringify(studentId ? { studentId } : {}),
+      }),
+    (prev, studentId) => {
+      const todayShort = formatShortDateLabel();
+      return {
+        ...prev,
+        students: prev.students.map((s) =>
+          !studentId || s.id === studentId
+            ? { ...s, excursionFeePaid: true, excursionFeePaidAt: todayShort }
+            : s
+        ),
+        parentLabFeePaid: true,
+      };
+    },
+    'Science practical & excursion fee (₹1,450) paid via UPI and receipt recorded.'
   );
 
   const signParentSlipMutation = createWorkspaceMutation(
-    () => apiRequest('/api/parent/sign-slip', { method: 'POST' }),
-    (prev) => ({ ...prev, parentSlipSigned: true }),
+    (studentId) =>
+      apiRequest('/api/parent/sign-slip', {
+        method: 'POST',
+        body: JSON.stringify(studentId ? { studentId } : {}),
+      }),
+    (prev, studentId) => {
+      const todayShort = formatShortDateLabel();
+      return {
+        ...prev,
+        students: prev.students.map((s) =>
+          !studentId || s.id === studentId
+            ? { ...s, excursionSlipSigned: true, excursionSlipSignedAt: todayShort }
+            : s
+        ),
+        parentSlipSigned: true,
+      };
+    },
     'Botanical excursion permission slip signed.'
   );
 
@@ -1335,6 +1520,8 @@ export function CampusProvider({ children }) {
     nudgeMutation.isPending ||
     verifyAllMutation.isPending ||
     enrollStudentMutation.isPending ||
+    updateStudentMutation.isPending ||
+    deleteStudentMutation.isPending ||
     addNoteMutation.isPending ||
     rollStatusMutation.isPending ||
     markAllPresentMutation.isPending ||
@@ -1343,6 +1530,7 @@ export function CampusProvider({ children }) {
     updateScoreMutation.isPending ||
     updateRemarkMutation.isPending ||
     createInvoiceMutation.isPending ||
+    createBulkInvoicesMutation.isPending ||
     remindInvoiceMutation.isPending ||
     remindAllInvoicesMutation.isPending ||
     markInvoicePaidMutation.isPending ||
@@ -1355,11 +1543,15 @@ export function CampusProvider({ children }) {
     deleteAssignmentMutation.isPending ||
     createLeaveRequestMutation.isPending ||
     decideLeaveRequestMutation.isPending ||
+    withdrawLeaveRequestMutation.isPending ||
     createNoticeMutation.isPending ||
     deleteNoticeMutation.isPending ||
     addCareMutation.isPending ||
     updateCareStatusMutation.isPending ||
+    deleteCareMutation.isPending ||
     updateSettingsMutation.isPending ||
+    updateTimetableMutation.isPending ||
+    resetTimetableMutation.isPending ||
     payParentLabFeeMutation.isPending ||
     signParentSlipMutation.isPending ||
     resetDemoMutation.isPending ||
@@ -1395,7 +1587,9 @@ export function CampusProvider({ children }) {
         selectedStudentId,
         triageItems: snapshot?.triageItems || [],
         students: snapshot?.students || [],
+        todayIso: snapshot?.todayIso || getTodayIsoDate(),
         rollStudents: snapshot?.rollStudents || [],
+        rollSubmissions: snapshot?.rollSubmissions || {},
         rollSubmitted: Boolean(snapshot?.rollSubmitted),
         rollSubmittedAt: snapshot?.rollSubmittedAt || '',
         gradebook: snapshot?.gradebook || { '10b': [], '11a': [] },
@@ -1406,6 +1600,8 @@ export function CampusProvider({ children }) {
         notices: snapshot?.notices || [],
         careItems: snapshot?.careItems || [],
         settings: snapshot?.settings || DEFAULT_SETTINGS,
+        timetable: snapshot?.timetable || TIMETABLE_BY_DAY,
+        notifications: Array.isArray(snapshot?.notifications) ? snapshot.notifications : [],
         parentLabFeePaid: Boolean(snapshot?.parentLabFeePaid),
         parentSlipSigned: Boolean(snapshot?.parentSlipSigned),
         platformOverview: platformQuery.data || null,
@@ -1445,13 +1641,20 @@ export function CampusProvider({ children }) {
         nudgeHomeroom: (id) => nudgeMutation.mutate(id),
         verifyAllHomerooms: () => verifyAllMutation.mutate(),
         enrollStudent: (input) => enrollStudentMutation.mutate(input),
+        updateStudent: (studentId, payload) =>
+          updateStudentMutation.mutateAsync({ studentId, ...payload }),
+        deleteStudent: (studentId) => deleteStudentMutation.mutateAsync(studentId),
         addAdvisorNote: (studentId, note) => {
           const trimmed = note.trim();
           if (trimmed) addNoteMutation.mutate({ studentId, note: trimmed });
         },
-        setRollStudentStatus: (id, status) => rollStatusMutation.mutate({ id, status }),
-        markRemainingPresent: (section) => markAllPresentMutation.mutate(section || undefined),
-        submitRoll: () => submitRollMutation.mutate(),
+        fetchAttendanceByDate,
+        setRollStudentStatus: (id, status, date, section) =>
+          rollStatusMutation.mutateAsync({ id, status, date, section }),
+        markRemainingPresent: (section, date) =>
+          markAllPresentMutation.mutateAsync({ section: section || undefined, date: date || undefined }),
+        submitRoll: (section, date) =>
+          submitRollMutation.mutateAsync({ section: section || undefined, date: date || undefined }),
         publishGradebookSection: (section) => {
           showToast(
             `Term II report cards published for Class ${section === '10b' ? 'X-B' : 'XI-A'}.`
@@ -1465,6 +1668,7 @@ export function CampusProvider({ children }) {
         updateGradebookRemark: (section, studentId, remark) =>
           updateRemarkMutation.mutateAsync({ section, studentId, remark }),
         createInvoice: (input) => createInvoiceMutation.mutate(input),
+        createBulkInvoices: (input) => createBulkInvoicesMutation.mutateAsync(input),
         sendInvoiceReminder: (id) => remindInvoiceMutation.mutate(id),
         remindAllInvoices: () => remindAllInvoicesMutation.mutate(),
         markInvoicePaid: (id, paymentMode = 'UPI') =>
@@ -1482,10 +1686,12 @@ export function CampusProvider({ children }) {
         createLeaveRequest: (payload) => createLeaveRequestMutation.mutateAsync(payload),
         decideLeaveRequest: (id, status, decisionNote = '') =>
           decideLeaveRequestMutation.mutateAsync({ id, status, decisionNote }),
+        withdrawLeaveRequest: (id) => withdrawLeaveRequestMutation.mutateAsync(id),
         createNotice: (payload) => createNoticeMutation.mutateAsync(payload),
         deleteNotice: (id) => deleteNoticeMutation.mutateAsync(id),
         addCareLogItem: (item) => addCareMutation.mutate(item),
         updateCareItemStatus: (id, status) => updateCareStatusMutation.mutateAsync({ id, status }),
+        deleteCareItem: (id) => deleteCareMutation.mutateAsync(id),
         conversations,
         messageContacts,
         unreadMessagesCount,
@@ -1500,8 +1706,10 @@ export function CampusProvider({ children }) {
         isLoadingConversations: conversationsQuery.isLoading,
         isLoadingContacts: contactsQuery.isLoading,
         updateSettings: (next) => updateSettingsMutation.mutate(next),
-        payParentLabFee: () => payParentLabFeeMutation.mutate(),
-        signParentSlip: () => signParentSlipMutation.mutate(),
+        updateTimetable: (nextTimetable) => updateTimetableMutation.mutateAsync(nextTimetable),
+        resetTimetable: () => resetTimetableMutation.mutateAsync(),
+        payParentLabFee: (studentId) => payParentLabFeeMutation.mutate(studentId),
+        signParentSlip: (studentId) => signParentSlipMutation.mutate(studentId),
         toggleDarkMode: () => setDarkMode((d) => !d),
         resetDemoData: () => resetDemoMutation.mutate(),
       }}

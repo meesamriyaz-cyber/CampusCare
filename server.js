@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { initDatabase } from './server/db.js';
 import apiRouter from './server/routes/api.js';
 import { attachMessagingWebSocket } from './server/wsHub.js';
+import { mountAiChat } from './server/modules/ai-chat/index.js'; // [AI_CHAT_MODULE]
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,12 +22,33 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
 
+  const allowedOrigins = (process.env.FRONTEND_URL || '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  app.use((req, res, next) => {
+    const requestOrigin = (req.headers.origin || '').trim().replace(/\/+$/, '');
+    if (requestOrigin && allowedOrigins.includes(requestOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Vary', 'Origin');
+    }
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    next();
+  });
+
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
 
+  mountAiChat(app); // [AI_CHAT_MODULE]
   app.use('/api', apiRouter);
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });

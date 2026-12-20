@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { formatINR, getSchoolRoleProfiles } from '../../data/campusData';
 import { useCampus } from '../../context/CampusContext';
 import { downloadSafeCsv } from '../../utils/csv';
+import { formatIsoDateForDisplay, getFutureIsoDate } from '../../utils/dates';
 import { InvoiceStatusBadge, NoticesFeed, ReceiptModal } from './SharedWorkflowPanels';
 
 const ACCOUNTANT_TABS = [
@@ -44,9 +45,9 @@ export function AccountantWorkspace() {
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [customStudentName, setCustomStudentName] = useState('');
   const [feeHead, setFeeHead] = useState(FEE_HEADS[0]);
-  const [dueDate, setDueDate] = useState('Dec 28, 2026');
+  const [dueDate, setDueDate] = useState(getFutureIsoDate(10));
   const [amount, setAmount] = useState('14500');
-  const [status, setStatus] = useState('Due Dec 18');
+  const [status, setStatus] = useState('Due');
   const [paymentModeDrafts, setPaymentModeDrafts] = useState({});
   const [rejectReasonDrafts, setRejectReasonDrafts] = useState({});
   const [receiptInvoice, setReceiptInvoice] = useState(null);
@@ -105,7 +106,7 @@ export function AccountantWorkspace() {
       studentId: selectedStudent?.id || '',
       studentName: resolvedName,
       feeHead,
-      dueDate: dueDate.trim() || 'Dec 28, 2026',
+      dueDate: formatIsoDateForDisplay(dueDate) || dueDate.trim(),
       amount: Number(amount),
       status,
       paymentMode: status === 'Paid' ? 'UPI' : '',
@@ -425,7 +426,8 @@ export function AccountantWorkspace() {
                           <InvoiceStatusBadge status={inv.status} />
                         </div>
                         <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                          {formatINR(inv.amount)} · {inv.feeHead || 'Tuition Fee'} · Due {inv.dueDate || 'Dec 18'}
+                          {formatINR(inv.amount)} · {inv.feeHead || 'Tuition Fee'}
+                          {inv.dueDate ? ` · Due ${inv.dueDate}` : ''}
                           {inv.paymentRef ? ` · Ref: ${inv.paymentRef}` : ''}
                           {inv.reminded ? ' · Reminder sent' : ''}
                         </p>
@@ -551,11 +553,10 @@ export function AccountantWorkspace() {
                   Due date
                 </span>
                 <input
-                  type="text"
+                  type="date"
                   required
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
-                  placeholder="e.g. Dec 28, 2026"
                   className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
                 />
               </label>
@@ -585,7 +586,7 @@ export function AccountantWorkspace() {
                   onChange={(e) => setStatus(e.target.value)}
                   className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
                 >
-                  <option value="Due Dec 18">Due Dec 18</option>
+                  <option value="Due">Due</option>
                   <option value="Overdue">Overdue</option>
                   <option value="Paid">Paid (Issue Receipt)</option>
                 </select>
@@ -643,7 +644,8 @@ export function AccountantWorkspace() {
                         </span>
                       </p>
                       <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                        {formatINR(inv.amount)} · {inv.paymentMode || 'UPI'} · {inv.paidDate || 'Dec 18'}
+                        {formatINR(inv.amount)} · {inv.paymentMode || 'UPI'}
+                        {inv.paidDate ? ` · ${inv.paidDate}` : ''}
                       </p>
                     </div>
                     <button

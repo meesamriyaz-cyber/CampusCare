@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useCampus } from '../context/CampusContext';
+import { downloadSafeCsv } from '../utils/csv';
 
 const SECTION_META = {
   '10b': { label: 'Class X-B', defaultGrade: 'X-B' },
@@ -49,7 +50,12 @@ export function StudentsView() {
     allowedSectionOptions[0] ? SECTION_META[allowedSectionOptions[0]].defaultGrade : 'X-B'
   );
   const [newGuardian, setNewGuardian] = useState('');
-  const [newPhone, setNewPhone] = useState('+91 94190 55120');
+  const [newParentEmail, setNewParentEmail] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newBusRoute, setNewBusRoute] = useState('');
+  const [newAllergies, setNewAllergies] = useState('');
+  const [newOpeningFeeAmount, setNewOpeningFeeAmount] = useState('');
+  const [newOpeningFeeHead, setNewOpeningFeeHead] = useState('Admission & Term II Tuition');
   const [newCare, setNewCare] = useState('');
 
   const effectiveSection =
@@ -106,16 +112,57 @@ export function StudentsView() {
     enrollStudent({
       name: newName,
       studentEmail: newEmail.trim(),
+      parentEmail: newParentEmail.trim(),
       grade: effectiveNewGrade,
       guardianName: newGuardian,
-      guardianPhone: newPhone,
-      careNote: newCare,
+      guardianPhone: newPhone.trim(),
+      busRoute: newBusRoute.trim(),
+      allergies: newAllergies.trim(),
+      openingFeeAmount: Number(newOpeningFeeAmount) > 0 ? Number(newOpeningFeeAmount) : 0,
+      openingFeeHead: newOpeningFeeHead.trim(),
+      careNote: newCare.trim(),
     });
     setNewName('');
     setNewEmail('');
+    setNewParentEmail('');
     setNewGuardian('');
+    setNewPhone('');
+    setNewBusRoute('');
+    setNewAllergies('');
+    setNewOpeningFeeAmount('');
     setNewCare('');
     setEnrollOpen(false);
+  };
+
+  const handleExportStudentsCsv = () => {
+    const headers = [
+      'Student ID',
+      'Name',
+      'Class',
+      'Status Today',
+      'Attendance',
+      'CGPA / Index',
+      'Bus Route',
+      'Fee Status',
+      'Guardian Summary',
+      'Allergies',
+    ];
+    const rows = filteredStudents.map((s) => [
+      s.id,
+      s.name,
+      s.grade,
+      s.statusToday,
+      s.termAttendance,
+      s.gpa,
+      s.busRoute,
+      s.feeStatus,
+      s.guardianSummary,
+      s.allergies,
+    ]);
+    downloadSafeCsv(`${activeSchool?.id || 'school'}-students.csv`, headers, rows);
+    if (showToast) {
+      showToast(`Exported ${rows.length} student record(s) to CSV.`);
+    }
   };
 
   const renderStatusPill = (status, text) => {
@@ -187,6 +234,18 @@ export function StudentsView() {
                   school
                 </span>
                 <span>Gradebook</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={filteredStudents.length === 0}
+                onClick={handleExportStudentsCsv}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low transition-colors duration-state-change cursor-pointer font-body text-label-md disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  download
+                </span>
+                <span>Export CSV</span>
               </button>
             </>
           )}
@@ -410,25 +469,83 @@ export function StudentsView() {
               />
             </label>
             <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">
+                Parent email (links portal login)
+              </span>
+              <input
+                type="email"
+                value={newParentEmail}
+                onChange={(e) => setNewParentEmail(e.target.value)}
+                placeholder="e.g. parent@home.in"
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
               <span className="font-body text-label-md text-light-on-surface-variant">Phone</span>
               <input
                 type="text"
                 value={newPhone}
                 onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="+91 94190 XXXXX"
                 className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-sm"
               />
             </label>
             <label className="flex flex-col gap-gutter-xs">
-              <span className="font-body text-label-md text-light-on-surface-variant">Care / bus note</span>
+              <span className="font-body text-label-md text-light-on-surface-variant">Bus route</span>
+              <input
+                type="text"
+                value={newBusRoute}
+                onChange={(e) => setNewBusRoute(e.target.value)}
+                placeholder="e.g. #03 Boulevard Route"
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">Allergies / medical</span>
+              <input
+                type="text"
+                value={newAllergies}
+                onChange={(e) => setNewAllergies(e.target.value)}
+                placeholder="None reported"
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">Opening fee challan (₹ INR)</span>
+              <input
+                type="number"
+                min={0}
+                value={newOpeningFeeAmount}
+                onChange={(e) => setNewOpeningFeeAmount(e.target.value)}
+                placeholder="Optional, e.g. 14500"
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-sm"
+              />
+            </label>
+            {Number(newOpeningFeeAmount) > 0 && (
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-body text-label-md text-light-on-surface-variant">Opening fee head</span>
+                <input
+                  type="text"
+                  value={newOpeningFeeHead}
+                  onChange={(e) => setNewOpeningFeeHead(e.target.value)}
+                  className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
+                />
+              </label>
+            )}
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">Care / admission note</span>
               <input
                 type="text"
                 value={newCare}
                 onChange={(e) => setNewCare(e.target.value)}
-                placeholder="Bus route or allergy note"
+                placeholder="Optional intake note"
                 className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
               />
             </label>
           </div>
+          <p className="font-body text-body-sm text-light-on-surface-variant">
+            Admitting a student automatically adds them to today&apos;s attendance roll and gradebook roster for their class section.
+          </p>
           <div className="flex justify-end">
             <button
               type="submit"

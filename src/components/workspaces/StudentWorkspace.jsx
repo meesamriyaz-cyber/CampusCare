@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { formatINR, getSchoolRoleProfiles, TIMETABLE_BY_DAY } from '../../data/campusData';
 import { useCampus } from '../../context/CampusContext';
 import { LeaveStatusBadge, NoticesFeed } from './SharedWorkflowPanels';
+import { getCurrentTimetableDay } from '../../utils/dates';
 
 export function StudentWorkspace() {
   const {
@@ -13,9 +14,11 @@ export function StudentWorkspace() {
     leaveRequests,
     notices,
     settings,
+    timetable,
     isMutating,
     submitAssignment,
     createLeaveRequest,
+    withdrawLeaveRequest,
     setView,
   } = useCampus();
 
@@ -357,12 +360,31 @@ export function StudentWorkspace() {
                   </button>
                 </div>
                 <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                  {TIMETABLE_BY_DAY.Wed.map((slot) => (
+                  {(timetable?.[getCurrentTimetableDay()] || TIMETABLE_BY_DAY[getCurrentTimetableDay()] || TIMETABLE_BY_DAY.Mon).map((slot) => (
                     <div key={slot.period} className="py-gutter-xs flex items-center justify-between gap-gutter-sm">
                       <div className="min-w-0">
-                        <p className="font-body text-label-md text-light-on-surface dark:text-dark-on-surface truncate">
-                          {slot.classes[0]?.title}
-                        </p>
+                        <div className="flex items-center gap-gutter-xs min-w-0">
+                          <p
+                            className={`font-body text-label-md text-light-on-surface dark:text-dark-on-surface truncate ${
+                              slot.classes[0]?.badge === 'Cancelled' ? 'line-through opacity-70' : ''
+                            }`}
+                          >
+                            {slot.classes[0]?.title || 'Free period'}
+                          </p>
+                          {slot.classes[0]?.badge && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full font-body text-[10px] leading-none shrink-0 ${
+                                slot.classes[0].badge === 'Cancelled'
+                                  ? 'bg-light-error-container text-light-on-error-container'
+                                  : slot.classes[0].badge === 'Cover'
+                                    ? 'bg-warning-container text-on-warning-container'
+                                    : 'bg-light-secondary-container text-light-on-secondary-container'
+                              }`}
+                            >
+                              {slot.classes[0].badge}
+                            </span>
+                          )}
+                        </div>
                         <p className="font-body text-body-sm text-light-on-surface-variant truncate">
                           {slot.classes[0]?.detail}
                         </p>
@@ -486,7 +508,19 @@ export function StudentWorkspace() {
                           {lv.decisionNote || lv.reason}
                         </p>
                       </div>
-                      <LeaveStatusBadge status={lv.status} />
+                      <div className="flex items-center gap-gutter-xs shrink-0">
+                        <LeaveStatusBadge status={lv.status} />
+                        {lv.status === 'Pending' && (
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => withdrawLeaveRequest(lv.id)}
+                            className="px-2 py-0.5 rounded-full border border-light-outline-variant text-light-on-surface-variant hover:text-light-error hover:border-light-error/40 font-body text-body-sm cursor-pointer disabled:opacity-50"
+                          >
+                            Withdraw
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

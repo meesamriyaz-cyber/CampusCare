@@ -13,6 +13,7 @@ import { StudentProfileView } from './components/StudentProfileView';
 import { StudentsView } from './components/StudentsView';
 import { TimetableView } from './components/TimetableView';
 import { CampusProvider, useCampus } from './context/CampusContext';
+import { SupportChatWidget } from './modules/ai-chat'; // [AI_CHAT_MODULE]
 
 function WorkspaceRouter() {
   const { view, role, realm, authenticated, toast } = useCampus();
@@ -56,7 +57,7 @@ function WorkspaceRouter() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 md:right-6 max-w-[calc(100vw-2rem)] z-50 px-gutter-md py-gutter-sm rounded-2xl md:rounded-full bg-light-inverse-surface text-light-inverse-on-surface shadow-lg font-body text-label-md flex items-center gap-gutter-sm"
+          className="fixed bottom-[calc(8.75rem+env(safe-area-inset-bottom))] md:bottom-20 right-4 md:right-6 max-w-[calc(100vw-2rem)] z-50 px-gutter-md py-gutter-sm rounded-2xl md:rounded-full bg-light-inverse-surface text-light-inverse-on-surface shadow-lg font-body text-label-md flex items-center gap-gutter-sm"
         >
           <span
             className="material-symbols-outlined text-[16px] text-success-container shrink-0"
@@ -67,6 +68,7 @@ function WorkspaceRouter() {
           <span className="break-words">{toast.text}</span>
         </div>
       )}
+      <SupportChatWidget currentView={view} userRole={authenticated ? role : ''} /> {/* [AI_CHAT_MODULE] */}
     </>
   );
 }

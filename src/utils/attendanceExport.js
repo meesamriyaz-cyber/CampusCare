@@ -26,15 +26,21 @@ export function buildAttendanceExportData({
   rollSubmitted = false,
   rollSubmittedAt = '',
   teacherName = '',
+  dateStr: providedDateStr = '',
 }) {
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const dateStr =
+    providedDateStr && /^\d{4}-\d{2}-\d{2}$/.test(providedDateStr)
+      ? providedDateStr
+      : new Date().toISOString().slice(0, 10);
   const schoolName = school?.name || 'CampusCare School';
   const schoolSlug = school?.id || 'school';
   const shortSchool = school?.shortName || schoolName;
   const cleanSection = sectionLabel || 'Assigned Classes';
   const sectionSlug = cleanSection.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'roll';
   const rollState = rollSubmitted
-    ? `Submitted (${rollSubmittedAt || '8:32 AM'})`
+    ? rollSubmittedAt
+      ? `Submitted (${rollSubmittedAt})`
+      : 'Submitted'
     : 'Draft';
 
   const presentCount = rollStudents.filter((s) => s.status === 'present').length;

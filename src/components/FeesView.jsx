@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { formatINR } from '../data/campusData';
 import { useCampus } from '../context/CampusContext';
 import { downloadSafeCsv } from '../utils/csv';
+import { formatIsoDateForDisplay, getFutureIsoDate } from '../utils/dates';
 import { InvoiceStatusBadge, ReceiptModal } from './workspaces/SharedWorkflowPanels';
 
 const PAYMENT_MODES = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
@@ -15,6 +16,7 @@ export function FeesView() {
     invoices,
     isMutating,
     createInvoice,
+    createBulkInvoices,
     sendInvoiceReminder,
     remindAllInvoices,
     markInvoicePaid,
@@ -26,12 +28,19 @@ export function FeesView() {
 
   const isViewer = role === 'student' || role === 'parent';
   const [composerOpen, setComposerOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkSection, setBulkSection] = useState('all');
+  const [bulkFeeHead, setBulkFeeHead] = useState('Term II Tuition Fee');
+  const [bulkAmount, setBulkAmount] = useState('14500');
+  const [bulkDueDate, setBulkDueDate] = useState(getFutureIsoDate(10));
+  const [bulkStatus, setBulkStatus] = useState('Due');
+  const [bulkSkipExisting, setBulkSkipExisting] = useState(true);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [studentName, setStudentName] = useState('');
   const [feeHead, setFeeHead] = useState('Term II Tuition & Lab Fee');
-  const [dueDate, setDueDate] = useState('Dec 28, 2026');
+  const [dueDate, setDueDate] = useState(getFutureIsoDate(10));
   const [amount, setAmount] = useState('14500');
-  const [status, setStatus] = useState('Due Dec 18');
+  const [status, setStatus] = useState('Due');
   const [paymentModeDrafts, setPaymentModeDrafts] = useState({});
   const [utrDrafts, setUtrDrafts] = useState({});
   const [rejectDrafts, setRejectDrafts] = useState({});
@@ -101,13 +110,33 @@ export function FeesView() {
       studentId: picked?.id || '',
       studentName: resolvedName,
       feeHead,
-      dueDate: dueDate.trim() || 'Dec 28, 2026',
+      dueDate: formatIsoDateForDisplay(dueDate) || dueDate.trim(),
       amount: Number(amount),
       status,
     });
     setSelectedStudentId('');
     setStudentName('');
     setComposerOpen(false);
+  };
+
+  const handleBulkCreateInvoices = async (e) => {
+    e.preventDefault();
+    const trimmedHead = bulkFeeHead.trim();
+    const numericAmount = Number(bulkAmount);
+    if (!trimmedHead || !Number.isFinite(numericAmount) || numericAmount <= 0) return;
+    try {
+      await createBulkInvoices({
+        section: bulkSection,
+        feeHead: trimmedHead,
+        dueDate: formatIsoDateForDisplay(bulkDueDate) || bulkDueDate.trim(),
+        amount: numericAmount,
+        status: bulkStatus,
+        skipExisting: bulkSkipExisting,
+      });
+      setBulkOpen(false);
+    } catch {
+      // toast handled by mutation
+    }
   };
 
   const handleUtrSubmit = async (invoiceId) => {
@@ -147,13 +176,30 @@ export function FeesView() {
             </button>
             <button
               type="button"
-              onClick={() => setComposerOpen((o) => !o)}
+              onClick={() => {
+                setBulkOpen(false);
+                setComposerOpen((o) => !o);
+              }}
               className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low cursor-pointer font-body text-label-lg"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 receipt_long
               </span>
               <span>New challan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setComposerOpen(false);
+                setBulkOpen((o) => !o);
+              }}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low cursor-pointer font-body text-label-lg"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                library_add
+              </span>
+              <span>Bulk class challans</span>
             </button>
 
             <button
@@ -240,7 +286,7 @@ export function FeesView() {
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-body text-label-md text-light-on-surface-variant">Due date</span>
               <input
-                type="text"
+                type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
@@ -253,7 +299,7 @@ export function FeesView() {
                 onChange={(e) => setStatus(e.target.value)}
                 className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
               >
-                <option value="Due Dec 18">Due Dec 18</option>
+                <option value="Due">Due</option>
                 <option value="Overdue">Overdue</option>
                 <option value="Paid">Paid</option>
               </select>
@@ -273,6 +319,117 @@ export function FeesView() {
             >
               Issue challan
             </button>
+          </div>
+        </form>
+      )}
+
+      {!isViewer && bulkOpen && (
+        <form
+          onSubmit={handleBulkCreateInvoices}
+          className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-gutter-xs">
+            <div>
+              <h2 className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">
+                Bulk class fee challans
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Generate the same Term II challan for an entire class section in one step
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-gutter-md">
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">
+                Target class
+              </span>
+              <select
+                value={bulkSection}
+                onChange={(e) => setBulkSection(e.target.value)}
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
+              >
+                <option value="all">All classes ({students.length})</option>
+                <option value="10b">Class X-B</option>
+                <option value="11a">Class XI-A</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-gutter-xs md:col-span-2">
+              <span className="font-body text-label-md text-light-on-surface-variant">
+                Fee head
+              </span>
+              <input
+                type="text"
+                required
+                value={bulkFeeHead}
+                onChange={(e) => setBulkFeeHead(e.target.value)}
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">
+                Amount (INR)
+              </span>
+              <input
+                type="number"
+                required
+                min={100}
+                value={bulkAmount}
+                onChange={(e) => setBulkAmount(e.target.value)}
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-sm"
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">
+                Due date
+              </span>
+              <input
+                type="date"
+                value={bulkDueDate}
+                onChange={(e) => setBulkDueDate(e.target.value)}
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+            <div className="flex flex-wrap items-center gap-gutter-md">
+              <label className="inline-flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface dark:text-dark-on-surface cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkSkipExisting}
+                  onChange={(e) => setBulkSkipExisting(e.target.checked)}
+                  className="rounded border-light-outline-variant accent-light-primary"
+                />
+                <span>Skip students who already have this fee head</span>
+              </label>
+              <label className="inline-flex items-center gap-gutter-xs font-body text-label-md text-light-on-surface-variant">
+                <span>Status:</span>
+                <select
+                  value={bulkStatus}
+                  onChange={(e) => setBulkStatus(e.target.value)}
+                  className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-1 font-body text-body-sm"
+                >
+                  <option value="Due">Due</option>
+                  <option value="Overdue">Overdue</option>
+                  <option value="Paid">Paid</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => setBulkOpen(false)}
+                className="px-gutter-md py-gutter-xs rounded-full font-body text-label-md text-light-on-surface-variant cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isMutating}
+                className="px-gutter-lg py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-body text-label-md cursor-pointer disabled:opacity-60"
+              >
+                Generate challans
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -421,7 +578,8 @@ export function FeesView() {
                       {inv.studentName} · {inv.invoiceCode}
                     </p>
                     <p className="font-mono text-mono-sm text-light-on-surface-variant">
-                      {inv.feeHead || 'Tuition Fee'} · Due {inv.dueDate || 'Dec 18'}
+                      {inv.feeHead || 'Tuition Fee'}
+                      {inv.dueDate ? ` · Due ${inv.dueDate}` : ''}
                     </p>
                     <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5 break-all">
                       {inv.paymentRef ? `Ref: ${inv.paymentRef}` : inv.campusName}
@@ -603,7 +761,8 @@ export function FeesView() {
                         {inv.studentName} · {inv.invoiceCode}
                       </span>
                       <span className="font-mono text-mono-sm text-light-on-surface-variant">
-                        {inv.feeHead || 'Tuition Fee'} · Due {inv.dueDate || 'Dec 18'}
+                        {inv.feeHead || 'Tuition Fee'}
+                        {inv.dueDate ? ` · Due ${inv.dueDate}` : ''}
                       </span>
                       {inv.rejectionReason && inv.status !== 'Paid' && (
                         <span className="block font-body text-body-sm text-light-error mt-0.5 max-w-[260px] whitespace-normal">

@@ -25,6 +25,7 @@ export function ParentPortalView() {
     signParentSlip,
     submitInvoiceUtr,
     createLeaveRequest,
+    withdrawLeaveRequest,
     setView,
   } = useCampus();
 
@@ -47,6 +48,14 @@ export function ParentPortalView() {
     ? `Assalam-o-Alaikum, ${parentName.match(/^(Dr\.|Mr\.|Mrs\.|Ms\.|Prof\.)\s+/i)?.[0] || ''}${firstWord}`
     : parentProfile.greetingName;
   const child = students[selectedIdx] || students[0];
+  const childExcursionPaid = child
+    ? Boolean(child.excursionFeePaid)
+    : Boolean(parentLabFeePaid);
+  const childExcursionPaidAt = child?.excursionFeePaidAt || '';
+  const childSlipSigned = child
+    ? Boolean(child.excursionSlipSigned)
+    : Boolean(parentSlipSigned);
+  const childSlipSignedAt = child?.excursionSlipSignedAt || '';
 
   const childInvoices = child
     ? invoices.filter(
@@ -61,9 +70,11 @@ export function ParentPortalView() {
     : leaveRequests;
 
   const openActionsCount =
-    (parentLabFeePaid ? 0 : 1) +
-    (parentSlipSigned ? 0 : 1) +
-    childInvoices.filter((i) => i.status === 'Overdue' || i.status === 'Due Dec 18').length;
+    (childExcursionPaid ? 0 : 1) +
+    (childSlipSigned ? 0 : 1) +
+    childInvoices.filter(
+      (i) => i.status === 'Overdue' || String(i.status || '').startsWith('Due')
+    ).length;
 
   const handleUtrSubmit = async (e, invoiceId) => {
     e.preventDefault();
@@ -270,13 +281,15 @@ export function ParentPortalView() {
           </span>
           <p
             className={`font-headline text-headline-md md:text-headline-lg tabular-nums ${
-              parentLabFeePaid ? 'text-success' : 'text-light-secondary dark:text-dark-secondary'
+              childExcursionPaid ? 'text-success' : 'text-light-secondary dark:text-dark-secondary'
             }`}
           >
-            {parentLabFeePaid ? '₹0' : '₹1,450'}
+            {childExcursionPaid ? '₹0' : '₹1,450'}
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {parentLabFeePaid ? 'Paid via UPI today' : 'Due Dec 20'}
+            {childExcursionPaid
+              ? `Paid via UPI${childExcursionPaidAt ? ` · ${childExcursionPaidAt}` : ''}`
+              : 'Pending payment'}
           </span>
         </article>
 
@@ -321,18 +334,21 @@ export function ParentPortalView() {
                   Science practical &amp; excursion fee
                 </p>
                 <p className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                  Due Dec 20 · ₹1,450.00
+                  {childExcursionPaid
+                    ? `Settled${childExcursionPaidAt ? ` · ${childExcursionPaidAt}` : ''} · Receipt added to challans`
+                    : '₹1,450.00 · Term II activity fee'}
                 </p>
               </div>
-              {parentLabFeePaid ? (
+              {childExcursionPaid ? (
                 <span className="px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-body text-label-md shrink-0">
                   Paid
                 </span>
               ) : (
                 <button
                   type="button"
-                  onClick={payParentLabFee}
-                  className="px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0 font-body text-label-md cursor-pointer"
+                  disabled={!child || isMutating}
+                  onClick={() => payParentLabFee(child?.id)}
+                  className="px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0 font-body text-label-md cursor-pointer disabled:opacity-60"
                 >
                   Pay ₹1,450
                 </button>
@@ -345,18 +361,21 @@ export function ParentPortalView() {
                   Dachigam botanical excursion slip
                 </p>
                 <p className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                  Dec 19 · {activeSchool?.shortName} Bus
+                  {childSlipSigned
+                    ? `Signed${childSlipSignedAt ? ` · ${childSlipSignedAt}` : ''} · Cleared for boarding`
+                    : `${activeSchool?.shortName} Bus · Parent consent`}
                 </p>
               </div>
-              {parentSlipSigned ? (
+              {childSlipSigned ? (
                 <span className="px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-body text-label-md shrink-0">
                   Signed
                 </span>
               ) : (
                 <button
                   type="button"
-                  onClick={signParentSlip}
-                  className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface shrink-0 font-body text-label-md cursor-pointer"
+                  disabled={!child || isMutating}
+                  onClick={() => signParentSlip(child?.id)}
+                  className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface shrink-0 font-body text-label-md cursor-pointer disabled:opacity-60"
                 >
                   Sign slip
                 </button>
@@ -529,7 +548,8 @@ export function ParentPortalView() {
                       <InvoiceStatusBadge status={inv.status} />
                     </div>
                     <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                      {formatINR(inv.amount)}.00 · Due {inv.dueDate || 'Dec 18'}
+                      {formatINR(inv.amount)}.00
+                      {inv.dueDate ? ` · Due ${inv.dueDate}` : ''}
                       {inv.paymentRef ? ` · UTR: ${inv.paymentRef}` : ''}
                     </p>
                   </div>
@@ -709,7 +729,19 @@ export function ParentPortalView() {
                       {lv.decisionNote || lv.reason}
                     </p>
                   </div>
-                  <LeaveStatusBadge status={lv.status} />
+                  <div className="flex items-center gap-gutter-xs shrink-0">
+                    <LeaveStatusBadge status={lv.status} />
+                    {lv.status === 'Pending' && (
+                      <button
+                        type="button"
+                        disabled={isMutating}
+                        onClick={() => withdrawLeaveRequest(lv.id)}
+                        className="px-2 py-0.5 rounded-full border border-light-outline-variant text-light-on-surface-variant hover:text-light-error hover:border-light-error/40 font-body text-body-sm cursor-pointer disabled:opacity-50"
+                      >
+                        Withdraw
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

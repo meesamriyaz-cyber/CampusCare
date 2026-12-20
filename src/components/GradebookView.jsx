@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useCampus } from '../context/CampusContext';
+import { downloadSafeCsv } from '../utils/csv';
 
 export function GradebookView() {
   const {
@@ -13,6 +14,7 @@ export function GradebookView() {
     updateGradebookRemark,
     openStudentProfile,
     setView,
+    showToast,
   } = useCampus();
 
   const isViewer = role === 'student' || role === 'parent';
@@ -58,10 +60,33 @@ export function GradebookView() {
       ? (rows.reduce((sum, r) => sum + r.termAvg, 0) / rows.length).toFixed(1)
       : '0.0';
 
+  const handleExportGradebookCsv = () => {
+    const headers = ['Student ID', 'Student Name', 'Section', 'Unit 4 Lab', 'Midterm', 'Term Avg %', 'Grade', 'Remark'];
+    const secLabel = isViewer ? 'Report Card' : effectiveSection === '11a' ? 'XI-A' : 'X-B';
+    const csvRows = rows.map((r) => [
+      r.studentId,
+      r.name,
+      secLabel,
+      r.unit4Lab,
+      r.midterm,
+      r.termAvg,
+      r.letter,
+      r.remark || '',
+    ]);
+    downloadSafeCsv(
+      `${activeSchool?.id || 'school'}-gradebook-${isViewer ? 'report' : effectiveSection}.csv`,
+      headers,
+      csvRows
+    );
+    if (showToast) {
+      showToast(`Exported ${csvRows.length} gradebook record(s) to CSV.`);
+    }
+  };
+
   return (
     <main className="flex-1 max-w-[1240px] w-full mx-auto px-gutter-md md:px-gutter-xl py-gutter-md md:py-gutter-xl flex flex-col gap-gutter-lg">
       {/* Page Header + Publish CTA */}
-      <div className="flex flex-wrap items-end justify-between gap-gutter-md">
+      <div className="no-print flex flex-wrap items-end justify-between gap-gutter-md">
         <div className="flex flex-col gap-gutter-xs">
           <div className="flex items-center gap-gutter-sm">
             <button
@@ -83,8 +108,8 @@ export function GradebookView() {
           </h1>
         </div>
 
-        {!isViewer && hasAllowedSections && (
-          <div className="flex items-center gap-gutter-sm flex-wrap">
+        <div className="flex items-center gap-gutter-sm flex-wrap">
+          {!isViewer && hasAllowedSections && (
             <div className="relative">
               <select
                 aria-label="Select section"
@@ -105,7 +130,33 @@ export function GradebookView() {
                 expand_more
               </span>
             </div>
+          )}
 
+          <button
+            type="button"
+            disabled={rows.length === 0}
+            onClick={handleExportGradebookCsv}
+            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low disabled:opacity-50 transition-colors cursor-pointer font-body text-label-md"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              download
+            </span>
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={rows.length === 0}
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low disabled:opacity-50 transition-colors cursor-pointer font-body text-label-md"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              print
+            </span>
+            <span>{isViewer ? 'Print report card' : 'Print sheet'}</span>
+          </button>
+
+          {!isViewer && hasAllowedSections && (
             <button
               type="button"
               disabled={!effectiveSection || rows.length === 0}
@@ -117,8 +168,8 @@ export function GradebookView() {
               </span>
               <span>{isPublished ? 'Published' : 'Publish report cards'}</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -166,7 +217,7 @@ export function GradebookView() {
       {/* Gradebook Data Table */}
       <section
         aria-label="Student gradebook"
-        className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg overflow-hidden"
+        className="print-surface bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg overflow-hidden"
       >
         <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high flex items-center justify-between">
           <span className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">

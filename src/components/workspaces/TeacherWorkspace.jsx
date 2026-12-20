@@ -5,6 +5,13 @@ import {
   buildAttendanceExportData,
   exportAttendanceCsv,
 } from '../../utils/attendanceExport';
+import {
+  formatCutoffLabel,
+  formatIsoDateForDisplay,
+  formatShortDateLabel,
+  getCurrentTimetableDay,
+  getFutureIsoDate,
+} from '../../utils/dates';
 import { GoogleSheetsExportModal } from '../GoogleSheetsExportModal';
 import { LeaveStatusBadge, NoticesFeed } from './SharedWorkflowPanels';
 
@@ -30,9 +37,10 @@ export function TeacherWorkspace() {
   const {
     activeSchool,
     currentUser,
+    todayIso,
     students,
     rollStudents,
-    rollSubmitted,
+    rollSubmissions,
     rollSubmittedAt,
     gradebook,
     publishedSections,
@@ -40,6 +48,7 @@ export function TeacherWorkspace() {
     leaveRequests,
     notices,
     settings,
+    timetable,
     isMutating,
     setView,
     openStudentProfile,
@@ -52,6 +61,7 @@ export function TeacherWorkspace() {
     deleteAssignment,
     createLeaveRequest,
     decideLeaveRequest,
+    withdrawLeaveRequest,
     createNotice,
     deleteNotice,
     showToast,
@@ -92,7 +102,7 @@ export function TeacherWorkspace() {
   const [hwSubject, setHwSubject] = useState('Biology · CBSE-086');
   const [hwTitle, setHwTitle] = useState('');
   const [hwInstructions, setHwInstructions] = useState('');
-  const [hwDueDate, setHwDueDate] = useState('Dec 22, 2026');
+  const [hwDueDate, setHwDueDate] = useState(formatIsoDateForDisplay(getFutureIsoDate(4)));
   const [hwMaxMarks, setHwMaxMarks] = useState('20');
 
   // Inline grading state: keyed by `${assignmentId}:${studentId}`
@@ -175,24 +185,50 @@ export function TeacherWorkspace() {
     ? SECTION_LABELS[effectiveSelectedSection]
     : allowedSectionOptions.map((sec) => SECTION_LABELS[sec]).join(' · ');
 
+  const activeSectionMeta = isSpecificSection ? rollSubmissions?.[effectiveSelectedSection] : null;
+  const activeRollSubmitted = isSpecificSection
+    ? Boolean(activeSectionMeta?.submitted)
+    : activeSections.length > 0 &&
+      activeSections.every((sec) => Boolean(rollSubmissions?.[sec]?.submitted));
+  const activeRollSubmittedAt = isSpecificSection
+    ? activeSectionMeta?.submittedAt || ''
+    : activeSections.map((sec) => rollSubmissions?.[sec]?.submittedAt).find(Boolean) ||
+      rollSubmittedAt ||
+      '';
+  const activeRollTeacherRoom = isSpecificSection
+    ? [
+        activeSectionMeta?.teacherName || currentUser?.name,
+        activeSectionMeta?.room,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : currentUser?.name || activeSchool?.rollTeacherRoom || 'Period 1';
+  const cutoffLabel = formatCutoffLabel(settings?.rollCutoff);
+  const todayDayKey = getCurrentTimetableDay();
+  const todaySlots =
+    timetable?.[todayDayKey] || TIMETABLE_BY_DAY[todayDayKey] || TIMETABLE_BY_DAY.Mon;
+  const dayNames = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday' };
+
   const exportPayload = useMemo(
     () =>
       buildAttendanceExportData({
         school: activeSchool,
         sectionLabel: hasAssignedClasses ? selectedSectionLabel : 'Unassigned',
         rollStudents: scopedRollStudents,
-        rollSubmitted,
-        rollSubmittedAt,
+        rollSubmitted: activeRollSubmitted,
+        rollSubmittedAt: activeRollSubmittedAt,
         teacherName: currentUser?.name || '',
+        dateStr: todayIso,
       }),
     [
       activeSchool,
       hasAssignedClasses,
       selectedSectionLabel,
       scopedRollStudents,
-      rollSubmitted,
-      rollSubmittedAt,
+      activeRollSubmitted,
+      activeRollSubmittedAt,
       currentUser?.name,
+      todayIso,
     ]
   );
 
@@ -214,7 +250,10 @@ export function TeacherWorkspace() {
   const handleSaveNote = (e) => {
     e.preventDefault();
     if (!activeNoteTarget || !noteText.trim()) return;
-    addAdvisorNote(activeNoteTarget, `${noteText.trim()} (${currentUser?.name || 'Faculty'} · Dec 18)`);
+    addAdvisorNote(
+      activeNoteTarget,
+      `${noteText.trim()} (${currentUser?.name || 'Faculty'} · ${formatShortDateLabel()})`
+    );
     setNoteText('');
   };
 
@@ -227,7 +266,7 @@ export function TeacherWorkspace() {
         subject: hwSubject.trim(),
         title: hwTitle.trim(),
         instructions: hwInstructions.trim(),
-        dueDate: hwDueDate.trim() || 'Dec 22, 2026',
+        dueDate: hwDueDate.trim() || formatIsoDateForDisplay(getFutureIsoDate(4)),
         maxMarks: Number(hwMaxMarks) || 20,
       });
       setHwTitle('');
@@ -430,12 +469,14 @@ export function TeacherWorkspace() {
                   </h2>
                   <p className="font-body text-body-sm text-light-on-primary-container">
                     {hasAssignedClasses
-                      ? `${scopedRollStudents.length} on roll · ${activeSchool?.rollTeacherRoom || 'Period 1'}`
+                      ? `${scopedRollStudents.length} on roll · ${activeRollTeacherRoom}`
                       : 'Waiting for section assignment'}
                   </p>
                 </div>
                 <span className="font-mono text-mono-sm text-light-on-primary-container shrink-0">
-                  {rollSubmitted ? `Submitted ${rollSubmittedAt || '8:32 AM'}` : 'Cutoff 8:30 AM'}
+                  {activeRollSubmitted
+                    ? `Submitted${activeRollSubmittedAt ? ` ${activeRollSubmittedAt}` : ''}`
+                    : `Cutoff ${cutoffLabel}`}
                 </span>
               </div>
 
@@ -475,11 +516,13 @@ export function TeacherWorkspace() {
                 </button>
                 <button
                   type="button"
-                  onClick={submitRoll}
-                  disabled={!hasAssignedClasses || rollSubmitted}
+                  onClick={() =>
+                    submitRoll(isSpecificSection ? effectiveSelectedSection : undefined, todayIso)
+                  }
+                  disabled={!hasAssignedClasses || activeRollSubmitted}
                   className="px-gutter-lg py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-primary hover:bg-light-surface-variant disabled:opacity-70 font-body text-label-md cursor-pointer"
                 >
-                  {rollSubmitted ? 'Roll submitted' : 'Submit morning roll'}
+                  {activeRollSubmitted ? 'Roll submitted' : 'Submit morning roll'}
                 </button>
                 <button
                   type="button"
@@ -514,7 +557,7 @@ export function TeacherWorkspace() {
                     Today&apos;s teaching periods
                   </h2>
                   <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Wednesday schedule · {activeSchool?.shortName}
+                    {dayNames[todayDayKey] || todayDayKey} schedule · {activeSchool?.shortName}
                   </p>
                 </div>
                 <button
@@ -527,12 +570,31 @@ export function TeacherWorkspace() {
               </div>
 
               <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                {TIMETABLE_BY_DAY.Wed.map((slot) => (
+                {todaySlots.map((slot) => (
                   <div key={slot.period} className="py-gutter-sm flex items-center justify-between gap-gutter-md">
                     <div className="min-w-0">
-                      <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface truncate">
-                        {slot.classes[0]?.title}
-                      </p>
+                      <div className="flex items-center gap-gutter-xs min-w-0">
+                        <p
+                          className={`font-body text-label-lg text-light-on-surface dark:text-dark-on-surface truncate ${
+                            slot.classes[0]?.badge === 'Cancelled' ? 'line-through opacity-70' : ''
+                          }`}
+                        >
+                          {slot.classes[0]?.title || 'Free period'}
+                        </p>
+                        {slot.classes[0]?.badge && (
+                          <span
+                            className={`px-gutter-xs py-0.5 rounded-full font-body text-[10px] leading-none shrink-0 ${
+                              slot.classes[0].badge === 'Cancelled'
+                                ? 'bg-light-error-container text-light-on-error-container'
+                                : slot.classes[0].badge === 'Cover'
+                                  ? 'bg-warning-container text-on-warning-container'
+                                  : 'bg-light-secondary-container text-light-on-secondary-container'
+                            }`}
+                          >
+                            {slot.classes[0].badge}
+                          </span>
+                        )}
+                      </div>
                       <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                         {slot.classes[0]?.detail}
                       </p>
@@ -712,7 +774,19 @@ export function TeacherWorkspace() {
                           {lv.decisionNote || lv.reason}
                         </p>
                       </div>
-                      <LeaveStatusBadge status={lv.status} />
+                      <div className="flex items-center gap-gutter-xs shrink-0">
+                        <LeaveStatusBadge status={lv.status} />
+                        {lv.status === 'Pending' && (
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => withdrawLeaveRequest(lv.id)}
+                            className="px-2 py-0.5 rounded-full border border-light-outline-variant text-light-on-surface-variant hover:text-light-error hover:border-light-error/40 font-body text-body-sm cursor-pointer disabled:opacity-50"
+                          >
+                            Withdraw
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

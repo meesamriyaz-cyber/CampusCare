@@ -204,3 +204,41 @@ body {
   padding-top: max(0.5rem, env(safe-area-inset-top));
 }
 
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #1A1C1A !important;
+  }
+
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .print-surface,
+  .print-surface * {
+    visibility: visible;
+  }
+
+  .print-surface {
+    position: fixed;
+    inset: 0;
+    margin: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: 1px solid #D5D1C7 !important;
+    background: #FFFFFF !important;
+    color: #1A1C1A !important;
+    padding: 28px !important;
+  }
+
+  .print-surface .no-print {
+    display: none !important;
+  }
+}

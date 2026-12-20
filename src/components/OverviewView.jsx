@@ -7,6 +7,12 @@ import { StudentWorkspace } from './workspaces/StudentWorkspace';
 import { TeacherWorkspace } from './workspaces/TeacherWorkspace';
 import { ParentPortalView } from './ParentPortalView';
 import { LeaveStatusBadge, NoticesFeed } from './workspaces/SharedWorkflowPanels';
+import {
+  formatCutoffLabel,
+  formatHeaderDateLabel,
+  formatShortDateLabel,
+  getCurrentTimetableDay,
+} from '../utils/dates';
 
 export function OverviewView() {
   const {
@@ -72,6 +78,10 @@ export function OverviewView() {
   const greetingName = currentUser?.name
     ? `Good morning, ${currentUser.name}`
     : profile.greetingName;
+  const headerDateLabel = formatHeaderDateLabel();
+  const shortDateLabel = formatShortDateLabel().toUpperCase();
+  const cutoffLabel = formatCutoffLabel(settings?.rollCutoff);
+  const todayDayKey = getCurrentTimetableDay();
 
   return (
     <main className="flex-1 max-w-[1240px] w-full mx-auto px-gutter-md md:px-gutter-xl py-gutter-md md:py-gutter-xl flex flex-col gap-gutter-md md:gap-gutter-xl">
@@ -81,7 +91,7 @@ export function OverviewView() {
           Good morning
         </h1>
         <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          {activeSchool?.board} · DEC 17
+          {activeSchool?.board} · {shortDateLabel}
         </span>
       </div>
 
@@ -89,7 +99,7 @@ export function OverviewView() {
       <div className="hidden md:flex flex-wrap items-end justify-between gap-gutter-md">
         <div className="flex flex-col gap-gutter-xs">
           <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            WEDNESDAY, DEC 17 · {activeSchool?.name?.toUpperCase()} ({activeSchool?.board}) ·{' '}
+            {headerDateLabel} · {activeSchool?.name?.toUpperCase()} ({activeSchool?.board}) ·{' '}
             {settings?.termName?.toUpperCase()}
           </span>
           <h1 className="font-display text-display-lg text-light-on-surface dark:text-dark-on-surface">
@@ -273,7 +283,7 @@ export function OverviewView() {
                 8:15 AM
               </span>
               <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                8:30 AM
+                Cutoff {cutoffLabel}
               </span>
               <span className="font-mono text-mono-sm text-light-primary dark:text-dark-primary">
                 8:45 AM
@@ -409,17 +419,17 @@ export function OverviewView() {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">
-                Period 2 live
+                {todayDayKey} timetable
               </h2>
               <p className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                9:40 AM – 10:25 AM
+                4 scheduled periods
               </p>
             </div>
             <span
               role="status"
-              className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-body text-label-md"
+              className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant font-body text-label-md"
             >
-              In session
+              Open grid
             </span>
           </div>
           <div className="p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high flex items-center justify-between">

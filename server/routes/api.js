@@ -13,6 +13,7 @@ import {
   addStudentNoteInDb,
   cleanString,
   createAssignmentInDb,
+  createBulkInvoicesInDb,
   createCustomerSchoolInDb,
   createInvoiceInDb,
   createLeaveRequestInDb,
@@ -23,13 +24,17 @@ import {
   createStudentInDb,
   decideLeaveRequestInDb,
   deleteAssignmentInDb,
+  deleteCareItemInDb,
   deleteInvoiceInDb,
+  deleteLeaveRequestInDb,
   deleteNoticeInDb,
   deleteSchoolUserInDb,
+  deleteStudentInDb,
   findSchoolUserByEmail,
   findSchoolUserById,
   getAllowedMessageContactsInDb,
   getAssignmentByIdInDb,
+  getAttendanceByDateInDb,
   getConversationMessagesInDb,
   getDbMode,
   getInvoiceByIdInDb,
@@ -40,6 +45,7 @@ import {
   getSchoolRecord,
   getSchoolsDirectory,
   getSchoolUsersPublic,
+  getStudentByIdInDb,
   getWorkspaceSnapshot,
   gradeAssignmentSubmissionInDb,
   listConversationsForUserInDb,
@@ -53,6 +59,7 @@ import {
   rejectInvoiceUtrInDb,
   remindAllInvoicesInDb,
   remindInvoiceInDb,
+  resetTimetableInDb,
   resetWorkspaceInDb,
   setSchoolUserPasswordHash,
   signParentSlipInDb,
@@ -67,6 +74,8 @@ import {
   updateSchoolUserInDb,
   updateSchoolUserStatusInDb,
   updateSettingsInDb,
+  updateStudentInDb,
+  updateTimetableInDb,
   verifyAllHomeroomsInDb,
 } from '../db.js';
 import {
@@ -701,6 +710,11 @@ router.post(
       guardianPhone: req.body?.guardianPhone,
       careNote: req.body?.careNote,
       studentEmail: req.body?.studentEmail,
+      parentEmail: req.body?.parentEmail,
+      busRoute: req.body?.busRoute,
+      allergies: req.body?.allergies,
+      openingFeeAmount: req.body?.openingFeeAmount,
+      openingFeeHead: req.body?.openingFeeHead,
       _auth: auth,
     });
     res.status(201).json(result);
@@ -733,6 +747,88 @@ router.post(
 );
 
 router.patch(
+  '/students/:id',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('school_admin', 'admin', 'faculty'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    const auth = getEffectiveAuth(req);
+    const existing = await getStudentByIdInDb(req.auth.schoolId, req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Student not found.' });
+    }
+    if (auth.role === 'faculty') {
+      const assigned = Array.isArray(auth.assignedSections) ? auth.assignedSections : [];
+      const currentSection = normalizeSectionFromGrade(existing.grade);
+      if (!assigned.includes(currentSection)) {
+        return res.status(403).json({
+          error: 'You can only edit students in your assigned class sections.',
+        });
+      }
+      if (req.body?.grade !== undefined) {
+        const nextSection = normalizeSectionFromGrade(req.body.grade);
+        if (!assigned.includes(nextSection)) {
+          return res.status(403).json({
+            error: 'Teachers can only transfer students within their assigned sections.',
+          });
+        }
+      }
+    }
+    const updated = await updateStudentInDb(req.auth.schoolId, existing.id, {
+      name: req.body?.name,
+      grade: req.body?.grade,
+      advisor: req.body?.advisor,
+      guardianName: req.body?.guardianName,
+      guardianPhone: req.body?.guardianPhone,
+      busRoute: req.body?.busRoute,
+      allergies: req.body?.allergies,
+      clinicStatus: req.body?.clinicStatus,
+      careNote: req.body?.careNote,
+    });
+    res.json({
+      student: updated,
+      snapshot: await getWorkspaceSnapshot(req.auth.schoolId, auth),
+    });
+  })
+);
+
+router.delete(
+  '/students/:id',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('school_admin', 'admin'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    const deleted = await deleteStudentInDb(req.auth.schoolId, req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ error: 'Student not found.' });
+    }
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
+  })
+);
+
+router.get(
+  '/attendance',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('school_admin', 'admin', 'faculty'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    const auth = getEffectiveAuth(req);
+    const dateStr = cleanString(req.query?.date, 20);
+    const allowedSections =
+      auth.role === 'faculty'
+        ? Array.isArray(auth.assignedSections)
+          ? auth.assignedSections.filter((s) => s === '10b' || s === '11a')
+          : []
+        : ['10b', '11a'];
+    const data = await getAttendanceByDateInDb(req.auth.schoolId, dateStr, allowedSections);
+    res.json(data);
+  })
+);
+
+router.patch(
   '/roll/:id',
   requireAuth,
   requireSchoolTenant,
@@ -740,20 +836,35 @@ router.patch(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     const status = cleanString(req.body?.status, 20);
+    const dateStr = cleanString(req.body?.date, 20);
     if (!['present', 'late', 'absent'].includes(status)) {
       return res.status(400).json({ error: 'Invalid attendance status.' });
     }
     const auth = getEffectiveAuth(req);
+    let sectionHint = cleanString(req.body?.section, 10);
     if (auth.role === 'faculty') {
       const allowedSnap = await getWorkspaceSnapshot(req.auth.schoolId, auth);
-      if (!allowedSnap?.rollStudents?.some((r) => r.id === req.params.id)) {
+      const match = allowedSnap?.rollStudents?.find((r) => r.id === req.params.id);
+      if (!match) {
         return res.status(403).json({
           error: 'You can only update attendance for students in your assigned classes.',
         });
       }
+      sectionHint = match.section || sectionHint;
     }
-    await updateRollStatusInDb(req.auth.schoolId, req.params.id, status);
-    res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
+    await updateRollStatusInDb(req.auth.schoolId, req.params.id, status, dateStr, sectionHint);
+    const snap = await getWorkspaceSnapshot(req.auth.schoolId, auth);
+    if (dateStr) {
+      const allowedSections =
+        auth.role === 'faculty'
+          ? Array.isArray(auth.assignedSections)
+            ? auth.assignedSections.filter((s) => s === '10b' || s === '11a')
+            : []
+          : ['10b', '11a'];
+      const attendanceForDate = await getAttendanceByDateInDb(req.auth.schoolId, dateStr, allowedSections);
+      return res.json({ ...snap, attendanceForDate });
+    }
+    res.json(snap);
   })
 );
 
@@ -766,6 +877,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const auth = getEffectiveAuth(req);
     const requestedSection = cleanString(req.body?.section, 10);
+    const dateStr = cleanString(req.body?.date, 20);
     if (requestedSection && !['10b', '11a'].includes(requestedSection)) {
       return res.status(400).json({ error: 'Invalid class section.' });
     }
@@ -788,7 +900,12 @@ router.post(
         .filter((r) => !requestedSection || r.section === requestedSection)
         .map((r) => r.id);
     }
-    await markAllRollPresentInDb(req.auth.schoolId, allowedRollIds);
+    const targetSections = requestedSection
+      ? [requestedSection]
+      : auth.role === 'faculty'
+        ? auth.assignedSections.filter((s) => s === '10b' || s === '11a')
+        : ['10b', '11a'];
+    await markAllRollPresentInDb(req.auth.schoolId, allowedRollIds, dateStr, targetSections);
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -801,15 +918,34 @@ router.post(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     const auth = getEffectiveAuth(req);
-    if (
-      auth.role === 'faculty' &&
-      (!Array.isArray(auth.assignedSections) || auth.assignedSections.length === 0)
-    ) {
-      return res.status(403).json({
-        error: 'No class sections are assigned to your account yet.',
-      });
+    const requestedSection = cleanString(req.body?.section, 10);
+    const dateStr = cleanString(req.body?.date, 20);
+    if (requestedSection && !['10b', '11a'].includes(requestedSection)) {
+      return res.status(400).json({ error: 'Invalid class section.' });
     }
-    await submitRollInDb(req.auth.schoolId);
+    if (auth.role === 'faculty') {
+      if (!Array.isArray(auth.assignedSections) || auth.assignedSections.length === 0) {
+        return res.status(403).json({
+          error: 'No class sections are assigned to your account yet.',
+        });
+      }
+      if (requestedSection && !auth.assignedSections.includes(requestedSection)) {
+        return res.status(403).json({
+          error: 'You can only submit attendance for your assigned class sections.',
+        });
+      }
+    }
+    const targetSections = requestedSection
+      ? [requestedSection]
+      : auth.role === 'faculty'
+        ? auth.assignedSections.filter((s) => s === '10b' || s === '11a')
+        : ['10b', '11a'];
+    await submitRollInDb(req.auth.schoolId, {
+      date: dateStr,
+      sections: targetSections,
+      submittedById: auth.userId || '',
+      submittedByName: auth.name || '',
+    });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -904,6 +1040,63 @@ router.post(
       paymentRef: req.body?.paymentRef,
     });
     res.status(201).json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
+  })
+);
+
+router.post(
+  '/invoices/bulk',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('admin', 'finance'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    const amount = Number(req.body?.amount);
+    const feeHead = cleanString(req.body?.feeHead, 80);
+    if (!feeHead || !Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ error: 'Valid fee head and positive amount are required.' });
+    }
+    const section = ['10b', '11a'].includes(req.body?.section) ? req.body.section : 'all';
+    const result = await createBulkInvoicesInDb(req.auth.schoolId, {
+      section,
+      feeHead,
+      dueDate: req.body?.dueDate,
+      amount,
+      status: req.body?.status,
+      skipExisting: req.body?.skipExisting !== false,
+    });
+    res.status(201).json({
+      createdCount: result.createdCount,
+      skippedCount: result.skippedCount,
+      snapshot: await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)),
+    });
+  })
+);
+
+router.put(
+  '/timetable',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('school_admin', 'admin'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    const nextTimetable = req.body?.timetable;
+    if (!nextTimetable || typeof nextTimetable !== 'object') {
+      return res.status(400).json({ error: 'Timetable schedule payload is required.' });
+    }
+    await updateTimetableInDb(req.auth.schoolId, nextTimetable);
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
+  })
+);
+
+router.post(
+  '/timetable/reset',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('school_admin', 'admin'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    await resetTimetableInDb(req.auth.schoolId);
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
 
@@ -1248,6 +1441,30 @@ router.patch(
   })
 );
 
+router.delete(
+  '/leave-requests/:id',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('school_admin', 'admin', 'faculty', 'finance', 'student', 'parent'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    const auth = getEffectiveAuth(req);
+    const target = await getLeaveRequestByIdInDb(req.auth.schoolId, req.params.id);
+    if (!target) {
+      return res.status(404).json({ error: 'Leave request not found.' });
+    }
+    const isAdminRole = auth.role === 'school_admin' || auth.role === 'admin';
+    const isOwner = Boolean(auth.userId && target.applicantId === auth.userId);
+    if (!isAdminRole && !(isOwner && target.status === 'Pending')) {
+      return res.status(403).json({
+        error: 'You can only withdraw your own pending leave requests.',
+      });
+    }
+    await deleteLeaveRequestInDb(req.auth.schoolId, target.id);
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
+  })
+);
+
 // ============================================================================
 // SCHOOL CIRCULARS & ANNOUNCEMENTS
 // ============================================================================
@@ -1364,6 +1581,21 @@ router.patch(
     }
     const updated = await updateCareItemStatusInDb(req.auth.schoolId, req.params.id, status);
     if (!updated) {
+      return res.status(404).json({ error: 'Care entry not found.' });
+    }
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
+  })
+);
+
+router.delete(
+  '/care/:id',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('school_admin', 'admin', 'faculty', 'finance'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    const deleted = await deleteCareItemInDb(req.auth.schoolId, req.params.id);
+    if (!deleted) {
       return res.status(404).json({ error: 'Care entry not found.' });
     }
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
@@ -1517,8 +1749,14 @@ router.post(
   requireRoles('parent'),
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
-    await payParentLabFeeInDb(req.auth.schoolId);
-    res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
+    const auth = getEffectiveAuth(req);
+    const linked = Array.isArray(auth.linkedStudentIds) ? auth.linkedStudentIds : [];
+    const targetId = cleanString(req.body?.studentId, 40) || linked[0] || '';
+    if (!targetId || !linked.includes(targetId)) {
+      return res.status(403).json({ error: 'You can only pay fees for your linked child.' });
+    }
+    await payParentLabFeeInDb(req.auth.schoolId, targetId, auth);
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
 
@@ -1529,8 +1767,14 @@ router.post(
   requireRoles('parent'),
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
-    await signParentSlipInDb(req.auth.schoolId);
-    res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
+    const auth = getEffectiveAuth(req);
+    const linked = Array.isArray(auth.linkedStudentIds) ? auth.linkedStudentIds : [];
+    const targetId = cleanString(req.body?.studentId, 40) || linked[0] || '';
+    if (!targetId || !linked.includes(targetId)) {
+      return res.status(403).json({ error: 'You can only sign slips for your linked child.' });
+    }
+    await signParentSlipInDb(req.auth.schoolId, targetId, auth);
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
 
@@ -1541,6 +1785,11 @@ router.post(
   requireRoles('school_admin', 'admin'),
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_WORKSPACE_RESET !== 'true') {
+      return res.status(403).json({
+        error: 'Workspace reset is disabled in production to protect live school records.',
+      });
+    }
     await resetWorkspaceInDb(req.auth.schoolId);
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })

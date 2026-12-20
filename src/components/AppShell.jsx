@@ -8,6 +8,7 @@ export function AppShell({ children }) {
     activeSchool,
     currentUser,
     students,
+    selectedStudentId,
     role,
     view,
     setView,
@@ -16,16 +17,23 @@ export function AppShell({ children }) {
     resetDemoData,
     refreshWorkspace,
     isFetchingWorkspace,
+    isMutating,
     triageItems,
+    notifications,
     unreadMessagesCount,
-    showToast,
     logout,
   } = useCampus();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
   const menuRef = useRef(null);
   const notifRef = useRef(null);
+  const desktopBellRef = useRef(null);
+  const mobileBellRef = useRef(null);
+  const selectedStudent = students.find((s) => s.id === selectedStudentId) || students[0];
+  const primaryGuardianPhone = selectedStudent?.guardians?.[0]?.phone || '';
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -34,6 +42,11 @@ export function AppShell({ children }) {
       }
       if (notifRef.current && !notifRef.current.contains(e.target)) {
         setNotifOpen(false);
+      }
+      const inDesktopBell = desktopBellRef.current && desktopBellRef.current.contains(e.target);
+      const inMobileBell = mobileBellRef.current && mobileBellRef.current.contains(e.target);
+      if (!inDesktopBell && !inMobileBell) {
+        setBellOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -48,7 +61,15 @@ export function AppShell({ children }) {
   const profileInitials = getInitials(profileName, fallbackProfile.initials);
   const navItems = NAV_ITEMS_BY_ROLE[role] || NAV_ITEMS_BY_ROLE.student;
   const openTriageCount = triageItems.filter((t) => !t.nudged).length;
+  const scopedNotifications = Array.isArray(notifications) ? notifications : [];
+  const notifCount = scopedNotifications.length;
   const branding = activeSchool?.branding || {};
+
+  const getToneDot = (tone) => {
+    if (tone === 'error') return 'bg-light-error';
+    if (tone === 'warning') return 'bg-light-secondary';
+    return 'bg-light-primary';
+  };
 
   const isStaff = role === 'school_admin' || role === 'admin' || role === 'faculty' || role === 'finance';
 
@@ -134,6 +155,78 @@ export function AppShell({ children }) {
               <span className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate w-full text-right">
                 {profileLabel}
               </span>
+            </div>
+
+            <div className="relative" ref={desktopBellRef}>
+              <button
+                type="button"
+                aria-label="Activity notifications"
+                aria-expanded={bellOpen}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setBellOpen((o) => !o);
+                }}
+                className="relative w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  notifications
+                </span>
+                {notifCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-light-secondary text-light-on-secondary font-mono text-[10px] leading-none flex items-center justify-center tabular-nums">
+                    {notifCount > 9 ? '9+' : notifCount}
+                  </span>
+                )}
+              </button>
+
+              {bellOpen && (
+                <div className="absolute right-0 mt-2 w-80 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-lg z-40 overflow-hidden">
+                  <div className="px-gutter-md py-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+                    <span className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                      Alerts &amp; activity
+                    </span>
+                    <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                      {notifCount}
+                    </span>
+                  </div>
+                  {notifCount === 0 ? (
+                    <p className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant">
+                      All caught up — no pending alerts.
+                    </p>
+                  ) : (
+                    <div className="max-h-80 overflow-y-auto divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                      {scopedNotifications.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setView(item.targetView || 'overview');
+                            setBellOpen(false);
+                          }}
+                          className="w-full text-left px-gutter-md py-gutter-sm hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-start gap-gutter-sm cursor-pointer"
+                        >
+                          <span
+                            className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${getToneDot(item.tone)}`}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <span className="font-mono text-[10px] uppercase text-light-on-surface-variant block">
+                              {item.category}
+                            </span>
+                            <p className="font-body text-label-md text-light-on-surface dark:text-dark-on-surface truncate">
+                              {item.title}
+                            </p>
+                            {item.detail && (
+                              <p className="font-body text-body-sm text-light-on-surface-variant line-clamp-2">
+                                {item.detail}
+                              </p>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="relative" ref={menuRef}>
@@ -247,10 +340,10 @@ export function AppShell({ children }) {
                       <button
                         type="button"
                         onClick={() => {
-                          resetDemoData();
                           setMenuOpen(false);
+                          setResetModalOpen(true);
                         }}
-                        className="w-full text-left px-gutter-md py-gutter-sm flex items-center gap-gutter-sm hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant cursor-pointer"
+                        className="w-full text-left px-gutter-md py-gutter-sm flex items-center gap-gutter-sm hover:bg-light-error-container/40 font-body text-body-sm text-light-error dark:text-dark-error cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                           restart_alt
@@ -299,14 +392,13 @@ export function AppShell({ children }) {
                 Student Profile
               </span>
             </div>
-            {isStaff && (
-              <button
-                type="button"
-                onClick={() => showToast('Calling primary guardian...')}
+            {isStaff && primaryGuardianPhone && primaryGuardianPhone !== 'Not provided' && (
+              <a
+                href={`tel:${String(primaryGuardianPhone).replace(/[^+\d]/g, '')}`}
                 className="px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-body text-label-md"
               >
                 Call parent
-              </button>
+              </a>
             )}
           </>
         ) : (
@@ -328,6 +420,78 @@ export function AppShell({ children }) {
             </button>
 
             <div className="flex items-center gap-gutter-xs shrink-0">
+              <div className="relative" ref={mobileBellRef}>
+                <button
+                  type="button"
+                  aria-label="Activity notifications"
+                  aria-expanded={bellOpen}
+                  onClick={() => {
+                    setNotifOpen(false);
+                    setBellOpen((o) => !o);
+                  }}
+                  className="relative w-8 h-8 rounded-full flex items-center justify-center border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    notifications
+                  </span>
+                  {notifCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-light-secondary text-light-on-secondary font-mono text-[10px] leading-none flex items-center justify-center tabular-nums">
+                      {notifCount > 9 ? '9+' : notifCount}
+                    </span>
+                  )}
+                </button>
+
+                {bellOpen && (
+                  <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-lg z-40 overflow-hidden">
+                    <div className="px-gutter-md py-gutter-sm border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+                      <span className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                        Alerts &amp; activity
+                      </span>
+                      <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                        {notifCount}
+                      </span>
+                    </div>
+                    {notifCount === 0 ? (
+                      <p className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant">
+                        All caught up — no pending alerts.
+                      </p>
+                    ) : (
+                      <div className="max-h-72 overflow-y-auto divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                        {scopedNotifications.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setView(item.targetView || 'overview');
+                              setBellOpen(false);
+                            }}
+                            className="w-full text-left px-gutter-md py-gutter-sm hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-start gap-gutter-sm"
+                          >
+                            <span
+                              className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${getToneDot(item.tone)}`}
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <span className="font-mono text-[10px] uppercase text-light-on-surface-variant block">
+                                {item.category}
+                              </span>
+                              <p className="font-body text-label-md text-light-on-surface dark:text-dark-on-surface truncate">
+                                {item.title}
+                              </p>
+                              {item.detail && (
+                                <p className="font-body text-body-sm text-light-on-surface-variant line-clamp-2">
+                                  {item.detail}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 aria-label="Messages"
@@ -536,6 +700,61 @@ export function AppShell({ children }) {
           );
         })}
       </nav>
+
+      {/* In-app Reset School Snapshot Confirmation Modal (no window.confirm) */}
+      {resetModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-snapshot-title"
+          className="no-print fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-gutter-md"
+          onClick={() => setResetModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-gutter-xl flex flex-col gap-gutter-md shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-gutter-sm">
+              <div className="w-10 h-10 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  warning
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <h2
+                  id="reset-snapshot-title"
+                  className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface"
+                >
+                  Reset {activeSchool?.shortName || 'school'} snapshot?
+                </h2>
+                <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  This replaces all students, attendance rolls, attendance history, gradebook marks, fee challans, notices, and leave requests for this school with the initial sample snapshot. This action cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
+              <button
+                type="button"
+                onClick={() => setResetModalOpen(false)}
+                className="px-gutter-lg py-gutter-xs rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-label-md cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={() => {
+                  resetDemoData();
+                  setResetModalOpen(false);
+                }}
+                className="px-gutter-lg py-gutter-xs rounded-full bg-light-error text-light-on-error font-body text-label-md cursor-pointer disabled:opacity-60"
+              >
+                Confirm reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

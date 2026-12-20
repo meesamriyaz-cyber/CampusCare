@@ -296,7 +296,7 @@ export function ReceiptModal({ invoice, school, onClose }) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-gutter-xl flex flex-col gap-gutter-md shadow-xl"
+        className="print-surface w-full max-w-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-gutter-xl flex flex-col gap-gutter-md shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-md">
@@ -320,7 +320,7 @@ export function ReceiptModal({ invoice, school, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Close receipt preview"
-            className="w-8 h-8 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high flex items-center justify-center cursor-pointer shrink-0"
+            className="no-print w-8 h-8 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high flex items-center justify-center cursor-pointer shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               close
@@ -351,7 +351,7 @@ export function ReceiptModal({ invoice, school, onClose }) {
           <div>
             <span className="text-light-on-surface-variant block">Date Paid</span>
             <span className="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface">
-              {invoice.paidDate || 'Dec 18'}
+              {invoice.paidDate || '—'}
             </span>
           </div>
           <div>
@@ -387,7 +387,7 @@ export function ReceiptModal({ invoice, school, onClose }) {
 
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-1">
           <span className="font-mono text-mono-sm text-success">Verified · Settled</span>
-          <div className="flex items-center gap-gutter-sm">
+          <div className="no-print flex items-center gap-gutter-sm">
             <button
               type="button"
               onClick={() => window.print()}

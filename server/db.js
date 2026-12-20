@@ -3,6 +3,7 @@ import path from 'path';
 import mongoose from 'mongoose';
 import {
   AssignmentModel,
+  AttendanceLogModel,
   CareItemModel,
   ConversationModel,
   FeeInvoiceModel,
@@ -55,6 +56,7 @@ function createDefaultLocalState() {
     careItems: structuredClone(SEED_CARE_ITEMS),
     conversations: structuredClone(SEED_CONVERSATIONS),
     messages: structuredClone(SEED_MESSAGES),
+    attendanceLogs: [],
   };
 }
 
@@ -70,13 +72,407 @@ function loadLocalStore() {
         parsed.schools.length > 0 &&
         Array.isArray(parsed.users)
       ) {
-        return { ...createDefaultLocalState(), ...parsed };
+        return {
+          ...createDefaultLocalState(),
+          ...parsed,
+          attendanceLogs: Array.isArray(parsed.attendanceLogs) ? parsed.attendanceLogs : [],
+        };
       }
     }
   } catch {
     // Recreate clean multi-school v6 defaults if file is missing or legacy
   }
   return createDefaultLocalState();
+}
+
+export function getServerTodayIso(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function isValidIsoDate(val) {
+  return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val);
+}
+
+function getServerTimeLabel(date = new Date()) {
+  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+function getServerShortDateLabel(date = new Date()) {
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function getServerFullDateLabel(date = new Date()) {
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function getServerWeekdayDateLabel(date = new Date()) {
+  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function getFutureFullDateLabel(daysAhead = 10) {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + daysAhead);
+  return getServerFullDateLabel(dt);
+}
+
+const TIMETABLE_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const ALLOWED_SLOT_BADGES = new Set(['', 'Sub', 'Cover', 'Cancelled']);
+
+export const DEFAULT_TIMETABLE = {
+  Mon: [
+    {
+      period: 'Period 1',
+      time: '8:50 – 9:35',
+      classes: [
+        { title: 'Mathematics (NCERT)', detail: 'Rm 301 · Core Maths', badge: '' },
+        { title: 'Urdu & Kashmiri Lit.', detail: 'Rm 108 · Regional Languages', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 2',
+      time: '9:40 – 10:25',
+      classes: [
+        { title: 'Science & Biology', detail: 'Lab 204 · Practical Batch', badge: '' },
+        { title: 'History of Kashmir & India', detail: 'Rm 114 · Humanities', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 3',
+      time: '10:35 – 11:20',
+      classes: [
+        { title: 'Physics & Chemistry Lab', detail: 'Lab B · Senior Wing', badge: '' },
+        { title: 'Sozni & Visual Arts', detail: 'Art Studio · Fine Arts', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 4',
+      time: '11:25 – 12:10',
+      classes: [
+        { title: 'Computer Science (Python)', detail: 'Rm 402 · Computing Lab', badge: '' },
+        { title: 'English Core', detail: 'Rm 119 · Literature', badge: '' },
+      ],
+    },
+  ],
+  Tue: [
+    {
+      period: 'Period 1',
+      time: '8:50 – 9:35',
+      classes: [
+        { title: 'Biology Practical', detail: 'Lab 204 · Morning Batch', badge: '' },
+        { title: 'Mathematics Standard', detail: 'Rm 302 · Problem Lab', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 2',
+      time: '9:40 – 10:25',
+      classes: [
+        { title: 'Geography & Ecology', detail: 'Rm 214 · Valley Studies', badge: '' },
+        { title: 'Physics Mechanics', detail: 'Lab A · Applied Physics', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 3',
+      time: '10:35 – 11:20',
+      classes: [
+        { title: 'English Composition', detail: 'Rm 118 · Writing Lab', badge: '' },
+        { title: 'Santoor & Folk Choir', detail: 'Hall B · Cultural Wing', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 4',
+      time: '11:25 – 12:10',
+      classes: [
+        { title: 'House Assembly & Mentor', detail: 'Main Hall · Class Advisors', badge: '' },
+        { title: 'Indoor Athletics', detail: 'Sports Complex · Winter Track', badge: '' },
+      ],
+    },
+  ],
+  Wed: [
+    {
+      period: 'Period 1',
+      time: '8:50 – 9:35',
+      classes: [
+        { title: 'Mathematics (NCERT)', detail: 'Rm 301 · Morning Session', badge: '' },
+        { title: 'Urdu & Kashmiri Lit.', detail: 'Rm 108 · Verse Study', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 2',
+      time: '9:40 – 10:25',
+      isLive: true,
+      classes: [
+        { title: 'Biology Practical', detail: 'Lab 204 · Practical Batch', badge: '' },
+        { title: 'History of Kashmir & India', detail: 'Rm 114 · Humanities', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 3',
+      time: '10:35 – 11:20',
+      classes: [
+        { title: 'Chemistry Lab', detail: 'Lab B · Titration Prep', badge: '' },
+        { title: 'Sozni & Visual Arts', detail: 'Art Studio · Craft Wing', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 4',
+      time: '11:25 – 12:10',
+      classes: [
+        { title: 'Computer Science (Python)', detail: 'Rm 402 · Computing Lab', badge: '' },
+        { title: 'English Core', detail: 'Rm 119 · Reading Seminar', badge: '' },
+      ],
+    },
+  ],
+  Thu: [
+    {
+      period: 'Period 1',
+      time: '8:50 – 9:35',
+      classes: [
+        { title: 'Data Structures & SQL', detail: 'Rm 402 · Computer Dept', badge: '' },
+        { title: 'English Core', detail: 'Rm 119 · Debate Prep', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 2',
+      time: '9:40 – 10:25',
+      classes: [
+        { title: 'Organic Chemistry', detail: 'Lab B · Senior Wing', badge: '' },
+        { title: 'Sozni & Visual Arts', detail: 'Art Studio · Design', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 3',
+      time: '10:35 – 11:20',
+      classes: [
+        { title: 'Mathematics (NCERT)', detail: 'Rm 301 · Core Maths', badge: '' },
+        { title: 'Urdu & Kashmiri Lit.', detail: 'Rm 108 · Grammar', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 4',
+      time: '11:25 – 12:10',
+      classes: [
+        { title: 'Biology Honours', detail: 'Lab 204 · Lab Seminar', badge: '' },
+        { title: 'Social Science', detail: 'Rm 114 · Civics', badge: '' },
+      ],
+    },
+  ],
+  Fri: [
+    {
+      period: 'Period 1',
+      time: '8:50 – 9:35',
+      classes: [
+        { title: 'Friday Science Colloquium', detail: 'Main Hall · Science Dept', badge: '' },
+        { title: 'Kashmiri Prose Seminar', detail: 'Rm 118 · Humanities', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 2',
+      time: '9:40 – 10:25',
+      classes: [
+        { title: 'Olympiad Maths Workshop', detail: 'Rm 301 · Problem Solving', badge: '' },
+        { title: 'Civics & Constitution', detail: 'Rm 114 · Social Studies', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 3',
+      time: '10:35 – 11:20',
+      classes: [
+        { title: 'Atal Tinkering Lab', detail: 'Lab 402 · Robotics', badge: '' },
+        { title: 'Papier-Mâché Craft', detail: 'Art Studio · Heritage Arts', badge: '' },
+      ],
+    },
+    {
+      period: 'Period 4',
+      time: '11:25 – 12:10',
+      classes: [
+        { title: 'School Assembly', detail: 'Main Courtyard · Principal Desk', badge: '' },
+        { title: 'Early Friday Dispersal', detail: 'School buses depart 12:30 PM', badge: '' },
+      ],
+    },
+  ],
+};
+
+function sanitizeTimetable(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return structuredClone(DEFAULT_TIMETABLE);
+  }
+  const result = {};
+  for (const day of TIMETABLE_DAYS) {
+    const rawPeriods = Array.isArray(raw[day]) ? raw[day] : DEFAULT_TIMETABLE[day];
+    result[day] = rawPeriods.slice(0, 8).map((p, pIdx) => {
+      const periodName = cleanString(p?.period, 40) || `Period ${pIdx + 1}`;
+      const time = cleanString(p?.time, 40) || '9:00 – 9:45';
+      const rawClasses = Array.isArray(p?.classes) ? p.classes : [];
+      const classes = rawClasses
+        .slice(0, 6)
+        .map((c) => {
+          const title = cleanString(c?.title, 80);
+          if (!title) return null;
+          const badgeRaw = cleanString(c?.badge, 20);
+          return {
+            title,
+            detail: cleanString(c?.detail, 120) || 'Room TBD',
+            badge: ALLOWED_SLOT_BADGES.has(badgeRaw) ? badgeRaw : '',
+          };
+        })
+        .filter(Boolean);
+      return {
+        period: periodName,
+        time,
+        isLive: Boolean(p?.isLive),
+        classes: classes.length > 0 ? classes : [{ title: 'Free Period', detail: 'Unassigned', badge: '' }],
+      };
+    });
+  }
+  return result;
+}
+
+export async function updateTimetableInDb(schoolId, rawTimetable) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const safeTimetable = sanitizeTimetable(rawTimetable);
+  if (dbMode === 'mongodb') {
+    await SchoolModel.updateOne(
+      { id: safeSchoolId },
+      { $set: { timetable: safeTimetable } }
+    );
+    return safeTimetable;
+  }
+  localState.schools = localState.schools.map((s) =>
+    s.id === safeSchoolId ? { ...s, timetable: safeTimetable } : s
+  );
+  persistLocalStore();
+  return safeTimetable;
+}
+
+export async function resetTimetableInDb(schoolId) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  if (dbMode === 'mongodb') {
+    await SchoolModel.updateOne({ id: safeSchoolId }, { $set: { timetable: null } });
+    return structuredClone(DEFAULT_TIMETABLE);
+  }
+  localState.schools = localState.schools.map((s) =>
+    s.id === safeSchoolId ? { ...s, timetable: null } : s
+  );
+  persistLocalStore();
+  return structuredClone(DEFAULT_TIMETABLE);
+}
+
+function buildNotificationsForRole({
+  role,
+  invoices = [],
+  leaveRequests = [],
+  notices = [],
+  careItems = [],
+  assignments = [],
+  triageItems = [],
+  rollSubmissions = {},
+}) {
+  const items = [];
+
+  if (role === 'school_admin' || role === 'admin' || role === 'faculty') {
+    const openRolls = Object.entries(rollSubmissions || {}).filter(([, meta]) => !meta?.submitted);
+    if (openRolls.length > 0) {
+      items.push({
+        id: 'notif-open-rolls',
+        category: 'Attendance',
+        title: `${openRolls.length} morning roll${openRolls.length === 1 ? '' : 's'} pending`,
+        detail: openRolls
+          .map(([sec, meta]) => meta?.sectionLabel || (sec === '11a' ? 'Class XI-A' : 'Class X-B'))
+          .join(', '),
+        tone: 'warning',
+        targetView: 'attendance-roll',
+      });
+    }
+    const openTriage = triageItems.filter((t) => !t.nudged).length;
+    if (openTriage > 0 && openRolls.length === 0) {
+      items.push({
+        id: 'notif-triage',
+        category: 'Attendance',
+        title: `${openTriage} homeroom${openTriage === 1 ? '' : 's'} awaiting verification`,
+        detail: 'Review on Morning Overview',
+        tone: 'warning',
+        targetView: 'overview',
+      });
+    }
+  }
+
+  const pendingVerification = invoices.filter((i) => i.status === 'Pending Verification');
+  if (pendingVerification.length > 0 && (role === 'school_admin' || role === 'admin' || role === 'finance')) {
+    items.push({
+      id: 'notif-utr-verify',
+      category: 'Fees',
+      title: `${pendingVerification.length} UPI reference${pendingVerification.length === 1 ? '' : 's'} awaiting verification`,
+      detail: 'Confirm UTR and issue receipts',
+      tone: 'warning',
+      targetView: 'fees',
+    });
+  }
+
+  const overdueOrDue = invoices.filter((i) => i.status === 'Overdue' || String(i.status || '').startsWith('Due'));
+  if (overdueOrDue.length > 0 && (role === 'parent' || role === 'student')) {
+    items.push({
+      id: 'notif-fee-due',
+      category: 'Fees',
+      title: `${overdueOrDue.length} fee challan${overdueOrDue.length === 1 ? '' : 's'} open`,
+      detail: overdueOrDue[0]?.feeHead || 'Submit UPI UTR in Fees ledger',
+      tone: overdueOrDue.some((i) => i.status === 'Overdue') ? 'error' : 'warning',
+      targetView: 'fees',
+    });
+  }
+
+  const pendingLeaves = leaveRequests.filter((lv) => lv.status === 'Pending');
+  if (pendingLeaves.length > 0) {
+    items.push({
+      id: 'notif-leaves',
+      category: 'Leave',
+      title: `${pendingLeaves.length} pending leave / gate-pass request${pendingLeaves.length === 1 ? '' : 's'}`,
+      detail: pendingLeaves[0]?.applicantName ? `Latest: ${pendingLeaves[0].applicantName}` : 'Review request queue',
+      tone: 'info',
+      targetView: 'overview',
+    });
+  }
+
+  const openCare = careItems.filter((c) => c.status === 'Open');
+  if (openCare.length > 0 && (role === 'school_admin' || role === 'admin' || role === 'faculty' || role === 'finance')) {
+    items.push({
+      id: 'notif-care',
+      category: 'Care Desk',
+      title: `${openCare.length} open care desk entr${openCare.length === 1 ? 'y' : 'ies'}`,
+      detail: openCare[0]?.title || 'Bus, clinic, or gate follow-up',
+      tone: 'info',
+      targetView: 'care',
+    });
+  }
+
+  if (role === 'student' || role === 'parent') {
+    const recentHw = assignments.slice(0, 1)[0];
+    if (recentHw) {
+      items.push({
+        id: `notif-hw-${recentHw.id}`,
+        category: 'Homework',
+        title: recentHw.title,
+        detail: `${recentHw.subject} · Due ${recentHw.dueDate}`,
+        tone: 'info',
+        targetView: 'overview',
+      });
+    }
+  }
+
+  for (const nt of notices.slice(0, 2)) {
+    items.push({
+      id: `notif-notice-${nt.id}`,
+      category: nt.priority === 'Urgent' ? 'Urgent Circular' : 'Circular',
+      title: nt.title,
+      detail: `${nt.authorName || 'School Office'} · ${nt.dateLabel || ''}`,
+      tone: nt.priority === 'Urgent' ? 'error' : 'info',
+      targetView: 'overview',
+    });
+  }
+
+  return items.slice(0, 8);
 }
 
 function persistLocalStore() {
@@ -967,10 +1363,11 @@ export function normalizeSectionFromGrade(grade) {
 function resolveRollEntrySection(rollEntry, students, grade10b, grade11a) {
   if (rollEntry?.section === '10b' || rollEntry?.section === '11a') return rollEntry.section;
   const code = String(rollEntry?.code || '').toLowerCase();
+  const studentId = String(rollEntry?.studentId || '').toLowerCase();
   const nameLower = String(rollEntry?.name || '').toLowerCase();
 
   const matchedStudent =
-    students.find((s) => s.id && code.includes(String(s.id).toLowerCase())) ||
+    students.find((s) => s.id && (studentId === String(s.id).toLowerCase() || code.includes(String(s.id).toLowerCase()))) ||
     students.find((s) => nameLower && String(s.name || '').toLowerCase() === nameLower);
   if (matchedStudent) {
     return normalizeSectionFromGrade(matchedStudent.grade);
@@ -997,6 +1394,44 @@ function enrichRollStudentsWithSection(rollStudents, students, grade10b, grade11
     ...r,
     section: resolveRollEntrySection(r, students, grade10b, grade11a),
   }));
+}
+
+function buildSectionRollSubmissions(cleanSchool, todayLogs = [], schoolUsers = []) {
+  const todayIso = getServerTodayIso();
+  const storedMap =
+    cleanSchool?.rollSubmissions && typeof cleanSchool.rollSubmissions === 'object'
+      ? cleanSchool.rollSubmissions
+      : {};
+  const result = {};
+  for (const sec of ['10b', '11a']) {
+    const log = todayLogs.find((l) => l.section === sec && l.date === todayIso);
+    const stored = storedMap[`${todayIso}:${sec}`] || storedMap[sec] || null;
+    const assignedTeacher = (schoolUsers || []).find(
+      (u) =>
+        u.role === 'faculty' &&
+        u.status !== 'Disabled' &&
+        Array.isArray(u.assignedSections) &&
+        u.assignedSections.includes(sec)
+    );
+    const defaultLabel = sec === '11a' ? 'Class XI-A' : 'Class X-B';
+    const defaultRoom = sec === '11a' ? 'Period 1 · Room 302' : 'Period 1 · Bio Lab 204';
+    const teacherName =
+      log?.submittedByName ||
+      stored?.submittedByName ||
+      assignedTeacher?.name ||
+      (sec === '10b' ? cleanSchool.facultyName || 'Class Teacher' : 'Class Teacher');
+    result[sec] = {
+      section: sec,
+      sectionLabel: defaultLabel,
+      date: todayIso,
+      teacherName,
+      room: stored?.room || defaultRoom,
+      submitted: Boolean(log ? log.submitted : stored?.submitted),
+      submittedAt: log?.submittedAt || stored?.submittedAt || '',
+      submittedByName: log?.submittedByName || stored?.submittedByName || '',
+    };
+  }
+  return result;
 }
 
 function projectStudentForFinance(s) {
@@ -1041,6 +1476,7 @@ function scopeSnapshotForAuth({
   notices,
   careItems,
   schoolUsers,
+  attendanceLogs = [],
   auth,
 }) {
   const role = auth?.role || 'student';
@@ -1057,6 +1493,12 @@ function scopeSnapshotForAuth({
     grade10b,
     grade11a
   );
+  const rollSubmissions = buildSectionRollSubmissions(cleanSchool, attendanceLogs, schoolUsers);
+  const allSectionsSubmitted =
+    Boolean(rollSubmissions['10b']?.submitted) && Boolean(rollSubmissions['11a']?.submitted);
+  const anySubmittedAt =
+    rollSubmissions['10b']?.submittedAt || rollSubmissions['11a']?.submittedAt || '';
+  const activeTimetable = sanitizeTimetable(cleanSchool.timetable);
 
   const currentUser = auth?.userId
     ? {
@@ -1153,14 +1595,16 @@ function scopeSnapshotForAuth({
     return {
       dbMode,
       syncedAt: new Date().toISOString(),
+      todayIso: getServerTodayIso(),
       currentUser,
       school: baseSchoolPublic,
       schools: [formatSchoolPublicSummary(schoolDoc, envPasscode)],
       triageItems: [],
       students: ownedStudents,
       rollStudents: scopedRoll,
-      rollSubmitted: Boolean(cleanSchool.rollSubmitted),
-      rollSubmittedAt: cleanSchool.rollSubmittedAt || '',
+      rollSubmitted: false,
+      rollSubmittedAt: '',
+      rollSubmissions: {},
       gradebook: {
         '10b': grade10b.filter((g) => linkedIds.has(g.studentId)),
         '11a': grade11a.filter((g) => linkedIds.has(g.studentId)),
@@ -1172,8 +1616,20 @@ function scopeSnapshotForAuth({
       notices: scopedNotices,
       careItems: scopedCare,
       settings: cleanSchool.settings || DEFAULT_SETTINGS,
-      parentLabFeePaid: role === 'parent' ? Boolean(cleanSchool.parentLabFeePaid) : false,
-      parentSlipSigned: role === 'parent' ? Boolean(cleanSchool.parentSlipSigned) : false,
+      timetable: activeTimetable,
+      notifications: buildNotificationsForRole({
+        role,
+        students: ownedStudents,
+        invoices: scopedInvoices,
+        leaveRequests: scopedLeaves,
+        notices: scopedNotices,
+        careItems: scopedCare,
+        assignments: scopedAssignments,
+        triageItems: [],
+        rollSubmissions: {},
+      }),
+      parentLabFeePaid: role === 'parent' ? ownedStudents.length > 0 && ownedStudents.every((s) => Boolean(s.excursionFeePaid)) : false,
+      parentSlipSigned: role === 'parent' ? ownedStudents.length > 0 && ownedStudents.every((s) => Boolean(s.excursionSlipSigned)) : false,
     };
   }
 
@@ -1219,9 +1675,23 @@ function scopeSnapshotForAuth({
         (nt.section === 'all' || Boolean(nt.section && assignedSections.has(nt.section)))
     );
 
+    const scopedRollSubmissions = {};
+    for (const sec of ['10b', '11a']) {
+      if (assignedSections.has(sec)) {
+        scopedRollSubmissions[sec] = rollSubmissions[sec];
+      }
+    }
+    const scopedSectionKeys = Object.keys(scopedRollSubmissions);
+    const facultyRollSubmitted =
+      scopedSectionKeys.length > 0 &&
+      scopedSectionKeys.every((sec) => Boolean(scopedRollSubmissions[sec]?.submitted));
+    const facultyRollSubmittedAt =
+      scopedSectionKeys.map((sec) => scopedRollSubmissions[sec]?.submittedAt).find(Boolean) || '';
+
     return {
       dbMode,
       syncedAt: new Date().toISOString(),
+      todayIso: getServerTodayIso(),
       currentUser,
       school: {
         ...baseSchoolPublic,
@@ -1248,8 +1718,9 @@ function scopeSnapshotForAuth({
       ),
       students: scopedStudents,
       rollStudents: scopedRoll,
-      rollSubmitted: Boolean(cleanSchool.rollSubmitted),
-      rollSubmittedAt: cleanSchool.rollSubmittedAt || '',
+      rollSubmitted: facultyRollSubmitted,
+      rollSubmittedAt: facultyRollSubmittedAt,
+      rollSubmissions: scopedRollSubmissions,
       gradebook: {
         '10b': allow10b ? grade10b : [],
         '11a': allow11a ? grade11a : [],
@@ -1261,6 +1732,20 @@ function scopeSnapshotForAuth({
       notices: scopedNotices,
       careItems,
       settings: cleanSchool.settings || DEFAULT_SETTINGS,
+      timetable: activeTimetable,
+      notifications: buildNotificationsForRole({
+        role,
+        students: scopedStudents,
+        invoices: [],
+        leaveRequests: scopedLeaves,
+        notices: scopedNotices,
+        careItems,
+        assignments: scopedAssignments,
+        triageItems: triageItems.filter(
+          (t) => Boolean(teacherName && String(t.teacher || '').toLowerCase() === teacherName)
+        ),
+        rollSubmissions: scopedRollSubmissions,
+      }),
       parentLabFeePaid: false,
       parentSlipSigned: false,
     };
@@ -1271,6 +1756,7 @@ function scopeSnapshotForAuth({
     return {
       dbMode,
       syncedAt: new Date().toISOString(),
+      todayIso: getServerTodayIso(),
       currentUser,
       school: {
         ...baseSchoolPublic,
@@ -1282,8 +1768,9 @@ function scopeSnapshotForAuth({
       triageItems: [],
       students: students.map(projectStudentForFinance),
       rollStudents: [],
-      rollSubmitted: Boolean(cleanSchool.rollSubmitted),
-      rollSubmittedAt: cleanSchool.rollSubmittedAt || '',
+      rollSubmitted: false,
+      rollSubmittedAt: '',
+      rollSubmissions: {},
       gradebook: { '10b': [], '11a': [] },
       publishedSections: cleanSchool.publishedSections || { '10b': false, '11a': false },
       invoices,
@@ -1292,6 +1779,18 @@ function scopeSnapshotForAuth({
       notices: notices.filter((nt) => ['all', 'staff', 'parents'].includes(nt.audience)),
       careItems: careItems.filter((c) => c.category === 'Note' || c.category === 'Bus'),
       settings: cleanSchool.settings || DEFAULT_SETTINGS,
+      timetable: activeTimetable,
+      notifications: buildNotificationsForRole({
+        role,
+        students,
+        invoices,
+        leaveRequests: leaveRequests.filter((lv) => auth?.userId && lv.applicantId === auth.userId),
+        notices: notices.filter((nt) => ['all', 'staff', 'parents'].includes(nt.audience)),
+        careItems: careItems.filter((c) => c.category === 'Note' || c.category === 'Bus'),
+        assignments: [],
+        triageItems: [],
+        rollSubmissions: {},
+      }),
       parentLabFeePaid: false,
       parentSlipSigned: false,
     };
@@ -1313,6 +1812,7 @@ function scopeSnapshotForAuth({
     return {
       dbMode,
       syncedAt: new Date().toISOString(),
+      todayIso: getServerTodayIso(),
       currentUser,
       school: {
         ...cleanSchool,
@@ -1327,8 +1827,9 @@ function scopeSnapshotForAuth({
       triageItems,
       students,
       rollStudents: enrichedRollStudents,
-      rollSubmitted: Boolean(cleanSchool.rollSubmitted),
-      rollSubmittedAt: cleanSchool.rollSubmittedAt || '',
+      rollSubmitted: allSectionsSubmitted,
+      rollSubmittedAt: anySubmittedAt,
+      rollSubmissions,
       gradebook: { '10b': grade10b, '11a': grade11a },
       publishedSections: cleanSchool.publishedSections || { '10b': false, '11a': false },
       invoices,
@@ -1337,8 +1838,20 @@ function scopeSnapshotForAuth({
       notices,
       careItems,
       settings: cleanSchool.settings || DEFAULT_SETTINGS,
-      parentLabFeePaid: Boolean(cleanSchool.parentLabFeePaid),
-      parentSlipSigned: Boolean(cleanSchool.parentSlipSigned),
+      timetable: activeTimetable,
+      notifications: buildNotificationsForRole({
+        role,
+        students,
+        invoices,
+        leaveRequests,
+        notices,
+        careItems,
+        assignments,
+        triageItems,
+        rollSubmissions,
+      }),
+      parentLabFeePaid: false,
+      parentSlipSigned: false,
     };
   }
 
@@ -1346,6 +1859,7 @@ function scopeSnapshotForAuth({
   return {
     dbMode,
     syncedAt: new Date().toISOString(),
+    todayIso: getServerTodayIso(),
     currentUser,
     school: {
       ...cleanSchool,
@@ -1361,8 +1875,9 @@ function scopeSnapshotForAuth({
     triageItems,
     students,
     rollStudents: enrichedRollStudents,
-    rollSubmitted: Boolean(cleanSchool.rollSubmitted),
-    rollSubmittedAt: cleanSchool.rollSubmittedAt || '',
+    rollSubmitted: allSectionsSubmitted,
+    rollSubmittedAt: anySubmittedAt,
+    rollSubmissions,
     gradebook: { '10b': grade10b, '11a': grade11a },
     publishedSections: cleanSchool.publishedSections || { '10b': false, '11a': false },
     invoices,
@@ -1371,8 +1886,20 @@ function scopeSnapshotForAuth({
     notices,
     careItems,
     settings: cleanSchool.settings || DEFAULT_SETTINGS,
-    parentLabFeePaid: Boolean(cleanSchool.parentLabFeePaid),
-    parentSlipSigned: Boolean(cleanSchool.parentSlipSigned),
+    timetable: activeTimetable,
+    notifications: buildNotificationsForRole({
+      role,
+      students,
+      invoices,
+      leaveRequests,
+      notices,
+      careItems,
+      assignments,
+      triageItems,
+      rollSubmissions,
+    }),
+    parentLabFeePaid: false,
+    parentSlipSigned: false,
   };
 }
 
@@ -1394,6 +1921,7 @@ export async function getWorkspaceSnapshot(schoolId, auth = null) {
       notices,
       careItems,
       userDocs,
+      attendanceLogs,
     ] = await Promise.all([
       SchoolModel.findOne({ id: safeId }).lean(),
       TriageItemModel.find({ schoolId: safeId }).lean(),
@@ -1407,7 +1935,8 @@ export async function getWorkspaceSnapshot(schoolId, auth = null) {
       CareItemModel.find({ schoolId: safeId }).sort({ createdAt: -1 }).lean(),
       effectiveAuth.role === 'school_admin' || effectiveAuth.role === 'admin'
         ? SchoolUserModel.find({ schoolId: safeId }).sort({ role: 1, name: 1 }).lean()
-        : Promise.resolve([]),
+        : SchoolUserModel.find({ schoolId: safeId, role: 'faculty', status: 'Active' }).lean(),
+      AttendanceLogModel.find({ schoolId: safeId, date: getServerTodayIso() }).lean(),
     ]);
 
     if (!schoolDoc) return null;
@@ -1428,6 +1957,7 @@ export async function getWorkspaceSnapshot(schoolId, auth = null) {
       notices: notices.map(stripMongoFields),
       careItems: careItems.map(stripMongoFields),
       schoolUsers: userDocs.map(formatUserPublic),
+      attendanceLogs: (attendanceLogs || []).map(stripMongoFields),
       auth: effectiveAuth,
     });
   }
@@ -1444,10 +1974,15 @@ export async function getWorkspaceSnapshot(schoolId, auth = null) {
   const leaveRequests = (localState.leaveRequests || []).filter((l) => l.schoolId === safeId);
   const notices = (localState.notices || []).filter((n) => n.schoolId === safeId);
   const careItems = localState.careItems.filter((c) => c.schoolId === safeId);
+  const attendanceLogs = (localState.attendanceLogs || []).filter(
+    (l) => l.schoolId === safeId && l.date === getServerTodayIso()
+  );
   const schoolUsers =
     effectiveAuth.role === 'school_admin' || effectiveAuth.role === 'admin'
       ? localState.users.filter((u) => u.schoolId === safeId).map(formatUserPublic)
-      : [];
+      : localState.users
+          .filter((u) => u.schoolId === safeId && u.role === 'faculty' && u.status !== 'Disabled')
+          .map(formatUserPublic);
 
   const envPasscode = process.env.ADMIN_PASSCODE ? process.env.ADMIN_PASSCODE.trim() : '';
   return scopeSnapshotForAuth({
@@ -1466,6 +2001,7 @@ export async function getWorkspaceSnapshot(schoolId, auth = null) {
     notices,
     careItems,
     schoolUsers,
+    attendanceLogs,
     auth: effectiveAuth,
   });
 }
@@ -1518,6 +2054,13 @@ export async function createStudentInDb(schoolId, input) {
       : name.slice(0, 2).toUpperCase();
   const idNum = Math.floor(1200 + Math.random() * 800);
   const id = `${school.code || 'SC'}-${idNum}`;
+  const targetSection = normalizeSectionFromGrade(grade);
+  const busRoute = cleanString(input.busRoute, 60) || 'Parent Pickup';
+  const todayLabel = getServerWeekdayDateLabel();
+  const nowTime = getServerTimeLabel();
+
+  const openingFeeRaw = Number(input.openingFeeAmount);
+  const hasOpeningFee = Number.isFinite(openingFeeRaw) && openingFeeRaw > 0;
 
   const newStudent = {
     schoolId: safeSchoolId,
@@ -1530,14 +2073,14 @@ export async function createStudentInDb(schoolId, input) {
     statusToday: 'Present',
     statusBadgeText: 'Present',
     termAttendance: '100%',
-    gpa: '9.5 CGPA',
-    busRoute: '#04 Main Route',
-    feeStatus: 'Paid',
+    gpa: '—',
+    busRoute,
+    feeStatus: hasOpeningFee ? 'Due' : 'Paid',
     guardianSummary: `${guardianName} · ${guardianPhone}`,
     careNote,
     clinicStatus: 'Cleared',
-    allergies: 'None reported',
-    afternoonBus: 'Route #04 · 3:35 PM',
+    allergies: cleanString(input.allergies, 120) || 'None reported',
+    afternoonBus: busRoute === 'Parent Pickup' ? 'Parent Pickup · Gate 1' : `${busRoute} · Afternoon`,
     guardians: [{ name: guardianName, relation: 'Primary Guardian', phone: guardianPhone }],
     courses: [
       {
@@ -1546,26 +2089,79 @@ export async function createStudentInDb(schoolId, input) {
         teacher: school.facultyName || 'Class Teacher',
         room: 'Room 101',
         period: 'Period 1',
-        score: 95,
-        letter: 'A1',
-        remark: 'Admission orientation completed',
+        score: 0,
+        letter: '—',
+        remark: 'Pending first assessment',
       },
     ],
     attendanceHistory: [
       {
-        date: 'Wed, Dec 17 · Main Gate',
+        date: `${todayLabel} · Main Gate`,
         gate: 'Main',
-        detail: 'Enrolled and checked in at 8:15 AM',
+        detail: `Enrolled and checked in at ${nowTime}`,
         status: 'Present',
       },
     ],
     advisorNotes: [],
+    excursionFeePaid: false,
+    excursionFeePaidAt: '',
+    excursionSlipSigned: false,
+    excursionSlipSignedAt: '',
+  };
+
+  // Sync student into daily Attendance Roll roster
+  const newRollEntry = {
+    schoolId: safeSchoolId,
+    id: `roll-${id.toLowerCase()}`,
+    studentId: id,
+    section: targetSection,
+    initials,
+    name,
+    code: `${id} · Class ${grade}`,
+    gateDetail: `Enrolled ${nowTime}`,
+    status: 'present',
+  };
+
+  // Sync student into Gradebook for their assigned section
+  const newGradeEntry = {
+    schoolId: safeSchoolId,
+    section: targetSection,
+    studentId: id,
+    name,
+    code: id,
+    unit4Lab: 0,
+    midterm: 0,
+    termAvg: 0,
+    letter: '—',
+    remark: 'Pending first assessment',
   };
 
   if (dbMode === 'mongodb') {
-    await StudentModel.create(newStudent);
+    await Promise.all([
+      StudentModel.create(newStudent),
+      RollStudentModel.updateOne(
+        { schoolId: safeSchoolId, id: newRollEntry.id },
+        { $setOnInsert: newRollEntry },
+        { upsert: true }
+      ),
+      GradebookEntryModel.updateOne(
+        { schoolId: safeSchoolId, section: targetSection, studentId: id },
+        { $setOnInsert: newGradeEntry },
+        { upsert: true }
+      ),
+    ]);
   } else {
     localState.students = [newStudent, ...localState.students];
+    if (!localState.rollStudents.some((r) => r.schoolId === safeSchoolId && r.id === newRollEntry.id)) {
+      localState.rollStudents = [...localState.rollStudents, newRollEntry];
+    }
+    if (
+      !localState.gradebookEntries.some(
+        (g) => g.schoolId === safeSchoolId && g.section === targetSection && g.studentId === id
+      )
+    ) {
+      localState.gradebookEntries = [...localState.gradebookEntries, newGradeEntry];
+    }
     persistLocalStore();
   }
 
@@ -1578,6 +2174,62 @@ export async function createStudentInDb(schoolId, input) {
       role: 'student',
       title: `Student · Class ${grade} · ${id}`,
       linkedStudentIds: [id],
+    });
+  }
+
+  // Provision/link a parent login account automatically if parentEmail provided
+  const parentEmail = cleanString(input.parentEmail, 120).toLowerCase();
+  if (parentEmail && parentEmail.includes('@')) {
+    if (dbMode === 'mongodb') {
+      const existingParent = await SchoolUserModel.findOne({
+        schoolId: safeSchoolId,
+        email: parentEmail,
+      });
+      if (existingParent && existingParent.role === 'parent') {
+        const merged = Array.from(new Set([...(existingParent.linkedStudentIds || []), id]));
+        existingParent.linkedStudentIds = merged;
+        await existingParent.save();
+      } else if (!existingParent) {
+        await createSchoolUserInDb(safeSchoolId, {
+          email: parentEmail,
+          name: guardianName,
+          role: 'parent',
+          title: `Parent · ${name} (${id})`,
+          linkedStudentIds: [id],
+        });
+      }
+    } else {
+      const existingIdx = localState.users.findIndex(
+        (u) => u.schoolId === safeSchoolId && u.email === parentEmail
+      );
+      if (existingIdx >= 0 && localState.users[existingIdx].role === 'parent') {
+        const currentLinks = localState.users[existingIdx].linkedStudentIds || [];
+        localState.users[existingIdx] = {
+          ...localState.users[existingIdx],
+          linkedStudentIds: Array.from(new Set([...currentLinks, id])),
+        };
+        persistLocalStore();
+      } else if (existingIdx < 0) {
+        await createSchoolUserInDb(safeSchoolId, {
+          email: parentEmail,
+          name: guardianName,
+          role: 'parent',
+          title: `Parent · ${name} (${id})`,
+          linkedStudentIds: [id],
+        });
+      }
+    }
+  }
+
+  // Auto-generate opening admission/tuition fee challan if amount provided
+  if (hasOpeningFee) {
+    await createInvoiceInDb(safeSchoolId, {
+      studentId: id,
+      studentName: name,
+      feeHead: cleanString(input.openingFeeHead, 80) || 'Admission & Term Tuition',
+      dueDate: getFutureFullDateLabel(10),
+      amount: openingFeeRaw,
+      status: 'Due',
     });
   }
 
@@ -1610,28 +2262,434 @@ export async function addStudentNoteInDb(schoolId, studentId, note) {
   return getWorkspaceSnapshot(safeSchoolId);
 }
 
-export async function updateRollStatusInDb(schoolId, id, status) {
+export async function getStudentByIdInDb(schoolId, studentId) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const safeId = cleanString(studentId, 40);
+  if (dbMode === 'mongodb') {
+    return StudentModel.findOne({ schoolId: safeSchoolId, id: safeId }).lean();
+  }
+  return (
+    localState.students.find((s) => s.schoolId === safeSchoolId && s.id === safeId) || null
+  );
+}
+
+export async function updateStudentInDb(schoolId, studentId, input = {}) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const safeId = cleanString(studentId, 40);
+  const existing = await getStudentByIdInDb(safeSchoolId, safeId);
+  if (!existing) return null;
+
+  const nextName = input.name !== undefined ? cleanString(input.name, 80) || existing.name : existing.name;
+  const nextGrade = input.grade !== undefined ? cleanString(input.grade, 20) || existing.grade : existing.grade;
+  const nextAdvisor = input.advisor !== undefined ? cleanString(input.advisor, 80) || existing.advisor : existing.advisor;
+  const nextBusRoute = input.busRoute !== undefined ? cleanString(input.busRoute, 60) || 'Parent Pickup' : existing.busRoute;
+  const nextAllergies = input.allergies !== undefined ? cleanString(input.allergies, 120) || 'None reported' : existing.allergies;
+  const allowedClinic = ['Cleared', 'Monitoring', 'Action Plan', 'MI Room'];
+  const nextClinicStatus =
+    input.clinicStatus !== undefined && allowedClinic.includes(cleanString(input.clinicStatus, 40))
+      ? cleanString(input.clinicStatus, 40)
+      : existing.clinicStatus;
+  const nextCareNote = input.careNote !== undefined ? cleanString(input.careNote, 160) : existing.careNote;
+
+  const parts = nextName.split(/\s+/).filter(Boolean);
+  const nextInitials =
+    parts.length >= 2
+      ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+      : nextName.slice(0, 2).toUpperCase();
+
+  const existingGuardians = Array.isArray(existing.guardians) ? [...existing.guardians] : [];
+  const nextGuardianName =
+    input.guardianName !== undefined
+      ? cleanString(input.guardianName, 80) || existingGuardians[0]?.name || 'Guardian'
+      : existingGuardians[0]?.name || 'Guardian';
+  const nextGuardianPhone =
+    input.guardianPhone !== undefined
+      ? cleanString(input.guardianPhone, 30) || existingGuardians[0]?.phone || ''
+      : existingGuardians[0]?.phone || '';
+
+  const nextGuardians =
+    existingGuardians.length > 0
+      ? [{ ...existingGuardians[0], name: nextGuardianName, phone: nextGuardianPhone }, ...existingGuardians.slice(1)]
+      : [{ name: nextGuardianName, relation: 'Primary Guardian', phone: nextGuardianPhone }];
+
+  const nextGuardianSummary = nextGuardianPhone
+    ? `${nextGuardianName} · ${nextGuardianPhone}`
+    : nextGuardianName;
+  const nextAfternoonBus =
+    nextBusRoute === 'Parent Pickup' ? 'Parent Pickup · Gate 1' : `${nextBusRoute} · Afternoon`;
+  const oldSection = normalizeSectionFromGrade(existing.grade);
+  const nextSection = normalizeSectionFromGrade(nextGrade);
+  const nextCode = `${safeId} · Class ${nextGrade}`;
+
+  const patch = {
+    name: nextName,
+    initials: nextInitials,
+    grade: nextGrade,
+    advisor: nextAdvisor,
+    busRoute: nextBusRoute,
+    afternoonBus: nextAfternoonBus,
+    allergies: nextAllergies,
+    clinicStatus: nextClinicStatus,
+    careNote: nextCareNote,
+    guardians: nextGuardians,
+    guardianSummary: nextGuardianSummary,
+  };
+
+  if (dbMode === 'mongodb') {
+    await StudentModel.updateOne({ schoolId: safeSchoolId, id: safeId }, { $set: patch });
+    await RollStudentModel.updateMany(
+      {
+        schoolId: safeSchoolId,
+        $or: mongoose.trusted([{ studentId: safeId }, { id: `roll-${safeId.toLowerCase()}` }]),
+      },
+      {
+        $set: {
+          studentId: safeId,
+          section: nextSection,
+          name: nextName,
+          initials: nextInitials,
+          code: nextCode,
+        },
+      }
+    );
+    if (oldSection !== nextSection) {
+      const oldGradeRow = await GradebookEntryModel.findOne({
+        schoolId: safeSchoolId,
+        section: oldSection,
+        studentId: safeId,
+      }).lean();
+      if (oldGradeRow) {
+        await GradebookEntryModel.deleteOne({
+          schoolId: safeSchoolId,
+          section: oldSection,
+          studentId: safeId,
+        });
+        await GradebookEntryModel.updateOne(
+          { schoolId: safeSchoolId, section: nextSection, studentId: safeId },
+          {
+            $setOnInsert: {
+              schoolId: safeSchoolId,
+              section: nextSection,
+              studentId: safeId,
+              name: nextName,
+              code: safeId,
+              unit4Lab: oldGradeRow.unit4Lab ?? 0,
+              midterm: oldGradeRow.midterm ?? 0,
+              termAvg: oldGradeRow.termAvg ?? 0,
+              letter: oldGradeRow.letter || '—',
+              remark: oldGradeRow.remark || 'Transferred section',
+            },
+          },
+          { upsert: true }
+        );
+      }
+    } else {
+      await GradebookEntryModel.updateMany(
+        { schoolId: safeSchoolId, studentId: safeId },
+        { $set: { name: nextName } }
+      );
+    }
+    return stripMongoFields({ ...existing, ...patch });
+  }
+
+  localState.students = localState.students.map((s) =>
+    s.schoolId === safeSchoolId && s.id === safeId ? { ...s, ...patch } : s
+  );
+  const idLower = safeId.toLowerCase();
+  localState.rollStudents = localState.rollStudents.map((r) => {
+    if (r.schoolId !== safeSchoolId) return r;
+    const match =
+      r.studentId === safeId ||
+      r.id === `roll-${idLower}` ||
+      String(r.code || '').toLowerCase().includes(idLower);
+    if (!match) return r;
+    return {
+      ...r,
+      studentId: safeId,
+      section: nextSection,
+      name: nextName,
+      initials: nextInitials,
+      code: nextCode,
+    };
+  });
+  localState.gradebookEntries = localState.gradebookEntries.map((g) =>
+    g.schoolId === safeSchoolId && g.studentId === safeId
+      ? { ...g, name: nextName, section: nextSection }
+      : g
+  );
+  persistLocalStore();
+  return { ...existing, ...patch };
+}
+
+export async function deleteStudentInDb(schoolId, studentId) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const safeId = cleanString(studentId, 40);
+  const idLower = safeId.toLowerCase();
+
+  if (dbMode === 'mongodb') {
+    const res = await StudentModel.deleteOne({ schoolId: safeSchoolId, id: safeId });
+    if (res.deletedCount === 0) return false;
+    await Promise.all([
+      RollStudentModel.deleteMany({
+        schoolId: safeSchoolId,
+        $or: mongoose.trusted([
+          { studentId: safeId },
+          { id: `roll-${idLower}` },
+        ]),
+      }),
+      GradebookEntryModel.deleteMany({ schoolId: safeSchoolId, studentId: safeId }),
+      SchoolUserModel.updateMany(
+        { schoolId: safeSchoolId, linkedStudentIds: safeId },
+        { $pull: { linkedStudentIds: safeId } }
+      ),
+    ]);
+    return true;
+  }
+
+  const before = localState.students.length;
+  localState.students = localState.students.filter(
+    (s) => !(s.schoolId === safeSchoolId && s.id === safeId)
+  );
+  if (localState.students.length === before) return false;
+  localState.rollStudents = localState.rollStudents.filter((r) => {
+    if (r.schoolId !== safeSchoolId) return true;
+    return !(
+      r.studentId === safeId ||
+      r.id === `roll-${idLower}` ||
+      String(r.code || '').toLowerCase().includes(idLower)
+    );
+  });
+  localState.gradebookEntries = localState.gradebookEntries.filter(
+    (g) => !(g.schoolId === safeSchoolId && g.studentId === safeId)
+  );
+  localState.users = localState.users.map((u) => {
+    if (u.schoolId !== safeSchoolId || !Array.isArray(u.linkedStudentIds)) return u;
+    if (!u.linkedStudentIds.includes(safeId)) return u;
+    return {
+      ...u,
+      linkedStudentIds: u.linkedStudentIds.filter((sid) => sid !== safeId),
+    };
+  });
+  persistLocalStore();
+  return true;
+}
+
+async function buildBaseEntriesForSection(schoolId, section) {
+  let rollRows;
+  let studentRows;
+  let gradeRows;
+  if (dbMode === 'mongodb') {
+    [rollRows, studentRows, gradeRows] = await Promise.all([
+      RollStudentModel.find({ schoolId }).sort({ id: 1 }).lean(),
+      StudentModel.find({ schoolId }).lean(),
+      GradebookEntryModel.find({ schoolId }).lean(),
+    ]);
+  } else {
+    rollRows = localState.rollStudents.filter((r) => r.schoolId === schoolId);
+    studentRows = localState.students.filter((s) => s.schoolId === schoolId);
+    gradeRows = localState.gradebookEntries.filter((g) => g.schoolId === schoolId);
+  }
+  const g10b = gradeRows.filter((r) => r.section === '10b');
+  const g11a = gradeRows.filter((r) => r.section === '11a');
+  const enriched = enrichRollStudentsWithSection(rollRows, studentRows, g10b, g11a);
+  return enriched
+    .filter((r) => !section || r.section === section)
+    .map((r) => ({
+      rollId: r.id,
+      studentId: r.studentId || '',
+      initials: r.initials,
+      name: r.name,
+      code: r.code,
+      gateDetail: r.gateDetail,
+      section: r.section,
+      status: r.status || 'present',
+    }));
+}
+
+export async function getAttendanceByDateInDb(schoolId, dateStr, allowedSections = null) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const safeDate = isValidIsoDate(dateStr) ? dateStr : getServerTodayIso();
+  const todayIso = getServerTodayIso();
+  const sections = Array.isArray(allowedSections)
+    ? allowedSections.filter((s) => s === '10b' || s === '11a')
+    : ['10b', '11a'];
+
+  let logs = [];
+  if (dbMode === 'mongodb') {
+    logs = await AttendanceLogModel.find({
+      schoolId: safeSchoolId,
+      date: safeDate,
+    }).lean();
+  } else {
+    logs = (localState.attendanceLogs || []).filter(
+      (l) => l.schoolId === safeSchoolId && l.date === safeDate
+    );
+  }
+
+  const baseRoster = await buildBaseEntriesForSection(safeSchoolId, null);
+  const bySection = {};
+  const combinedStudents = [];
+
+  for (const sec of sections) {
+    const existingLog = logs.find((l) => l.section === sec);
+    const secRoster = baseRoster.filter((r) => r.section === sec);
+    const entryMap = new Map(
+      (existingLog?.entries || []).map((e) => [e.rollId, e])
+    );
+
+    const rows = secRoster.map((r) => {
+      const saved = entryMap.get(r.rollId);
+      const status = saved ? saved.status : safeDate === todayIso ? r.status : 'present';
+      return {
+        id: r.rollId,
+        studentId: r.studentId,
+        initials: r.initials,
+        name: r.name,
+        code: r.code,
+        gateDetail: saved?.gateDetail || r.gateDetail,
+        section: sec,
+        status,
+      };
+    });
+
+    bySection[sec] = {
+      section: sec,
+      date: safeDate,
+      submitted: Boolean(existingLog?.submitted),
+      submittedAt: existingLog?.submittedAt || '',
+      submittedByName: existingLog?.submittedByName || '',
+      recorded: Boolean(existingLog),
+    };
+    combinedStudents.push(...rows);
+  }
+
+  const submittedKeys = Object.keys(bySection);
+  return {
+    date: safeDate,
+    isToday: safeDate === todayIso,
+    rollStudents: combinedStudents,
+    rollSubmissions: bySection,
+    rollSubmitted:
+      submittedKeys.length > 0 && submittedKeys.every((s) => Boolean(bySection[s]?.submitted)),
+    rollSubmittedAt:
+      submittedKeys.map((s) => bySection[s]?.submittedAt).find(Boolean) || '',
+  };
+}
+
+async function upsertAttendanceLogRecord(safeSchoolId, safeDate, section, updater) {
+  if (dbMode === 'mongodb') {
+    let existing = await AttendanceLogModel.findOne({
+      schoolId: safeSchoolId,
+      date: safeDate,
+      section,
+    });
+    if (!existing) {
+      const baseEntries = await buildBaseEntriesForSection(safeSchoolId, section);
+      existing = new AttendanceLogModel({
+        schoolId: safeSchoolId,
+        date: safeDate,
+        section,
+        submitted: false,
+        submittedAt: '',
+        submittedById: '',
+        submittedByName: '',
+        entries: baseEntries.map((e) => ({
+          rollId: e.rollId,
+          studentId: e.studentId,
+          name: e.name,
+          code: e.code,
+          gateDetail: e.gateDetail,
+          status: e.status,
+        })),
+      });
+    }
+    updater(existing);
+    existing.markModified('entries');
+    await existing.save();
+    return stripMongoFields(existing.toObject());
+  }
+
+  const list = localState.attendanceLogs || [];
+  let idx = list.findIndex(
+    (l) => l.schoolId === safeSchoolId && l.date === safeDate && l.section === section
+  );
+  let record;
+  if (idx >= 0) {
+    record = structuredClone(list[idx]);
+  } else {
+    const baseEntries = await buildBaseEntriesForSection(safeSchoolId, section);
+    record = {
+      schoolId: safeSchoolId,
+      date: safeDate,
+      section,
+      submitted: false,
+      submittedAt: '',
+      submittedById: '',
+      submittedByName: '',
+      entries: baseEntries.map((e) => ({
+        rollId: e.rollId,
+        studentId: e.studentId,
+        name: e.name,
+        code: e.code,
+        gateDetail: e.gateDetail,
+        status: e.status,
+      })),
+    };
+  }
+  updater(record);
+  if (idx >= 0) {
+    localState.attendanceLogs[idx] = record;
+  } else {
+    localState.attendanceLogs = [...list, record];
+  }
+  persistLocalStore();
+  return record;
+}
+
+export async function updateRollStatusInDb(schoolId, id, status, dateStr = '', sectionHint = '') {
   const safeSchoolId = cleanString(schoolId, 60);
   const safeId = cleanString(id, 40);
   const safeStatus = ['present', 'late', 'absent'].includes(status) ? status : 'present';
+  const todayIso = getServerTodayIso();
+  const safeDate = isValidIsoDate(dateStr) ? dateStr : todayIso;
 
-  if (dbMode === 'mongodb') {
-    await RollStudentModel.updateOne(
-      { schoolId: safeSchoolId, id: safeId },
-      { $set: { status: safeStatus } }
-    );
-    return getWorkspaceSnapshot(safeSchoolId);
+  // Update live RollStudent roster if updating today
+  if (safeDate === todayIso) {
+    if (dbMode === 'mongodb') {
+      await RollStudentModel.updateOne(
+        { schoolId: safeSchoolId, id: safeId },
+        { $set: { status: safeStatus } }
+      );
+    } else {
+      localState.rollStudents = localState.rollStudents.map((s) =>
+        s.schoolId === safeSchoolId && s.id === safeId ? { ...s, status: safeStatus } : s
+      );
+      persistLocalStore();
+    }
   }
 
-  localState.rollStudents = localState.rollStudents.map((s) =>
-    s.schoolId === safeSchoolId && s.id === safeId ? { ...s, status: safeStatus } : s
-  );
-  persistLocalStore();
+  let resolvedSection = sectionHint === '10b' || sectionHint === '11a' ? sectionHint : '';
+  if (!resolvedSection) {
+    const roster = await buildBaseEntriesForSection(safeSchoolId, null);
+    resolvedSection = roster.find((r) => r.rollId === safeId)?.section || '10b';
+  }
+
+  await upsertAttendanceLogRecord(safeSchoolId, safeDate, resolvedSection, (rec) => {
+    const entry = rec.entries.find((e) => e.rollId === safeId);
+    if (entry) {
+      entry.status = safeStatus;
+    } else {
+      rec.entries.push({ rollId: safeId, status: safeStatus });
+    }
+  });
+
   return getWorkspaceSnapshot(safeSchoolId);
 }
 
-export async function markAllRollPresentInDb(schoolId, allowedRollIds = null) {
+export async function markAllRollPresentInDb(schoolId, allowedRollIds = null, dateStr = '', requestedSections = null) {
   const safeSchoolId = cleanString(schoolId, 60);
+  const todayIso = getServerTodayIso();
+  const safeDate = isValidIsoDate(dateStr) ? dateStr : todayIso;
   const hasFilter = Array.isArray(allowedRollIds);
   const safeIds = hasFilter
     ? allowedRollIds.map((id) => cleanString(id, 40)).filter(Boolean)
@@ -1641,40 +2699,124 @@ export async function markAllRollPresentInDb(schoolId, allowedRollIds = null) {
   }
   const idSet = hasFilter ? new Set(safeIds) : null;
 
-  if (dbMode === 'mongodb') {
-    const filter = hasFilter
-      ? { schoolId: safeSchoolId, id: mongoose.trusted({ $in: safeIds }) }
-      : { schoolId: safeSchoolId };
-    await RollStudentModel.updateMany(filter, { $set: { status: 'present' } });
-    return getWorkspaceSnapshot(safeSchoolId);
+  if (safeDate === todayIso) {
+    if (dbMode === 'mongodb') {
+      const filter = hasFilter
+        ? { schoolId: safeSchoolId, id: mongoose.trusted({ $in: safeIds }) }
+        : { schoolId: safeSchoolId };
+      await RollStudentModel.updateMany(filter, { $set: { status: 'present' } });
+    } else {
+      localState.rollStudents = localState.rollStudents.map((s) =>
+        s.schoolId === safeSchoolId && (!idSet || idSet.has(s.id)) ? { ...s, status: 'present' } : s
+      );
+      persistLocalStore();
+    }
   }
-  localState.rollStudents = localState.rollStudents.map((s) =>
-    s.schoolId === safeSchoolId && (!idSet || idSet.has(s.id)) ? { ...s, status: 'present' } : s
-  );
-  persistLocalStore();
+
+  const targetSections = Array.isArray(requestedSections) && requestedSections.length > 0
+    ? requestedSections.filter((s) => s === '10b' || s === '11a')
+    : ['10b', '11a'];
+
+  for (const sec of targetSections) {
+    await upsertAttendanceLogRecord(safeSchoolId, safeDate, sec, (rec) => {
+      for (const entry of rec.entries) {
+        if (!idSet || idSet.has(entry.rollId)) {
+          entry.status = 'present';
+        }
+      }
+    });
+  }
+
   return getWorkspaceSnapshot(safeSchoolId);
 }
 
-export async function submitRollInDb(schoolId) {
+export async function submitRollInDb(schoolId, options = {}) {
   const safeSchoolId = cleanString(schoolId, 60);
-  if (dbMode === 'mongodb') {
-    await Promise.all([
-      SchoolModel.updateOne(
-        { id: safeSchoolId },
-        { $set: { rollSubmitted: true, rollSubmittedAt: '8:32 AM' } }
-      ),
-      TriageItemModel.updateMany({ schoolId: safeSchoolId }, { $set: { nudged: true } }),
-    ]);
-    return getWorkspaceSnapshot(safeSchoolId);
+  const todayIso = getServerTodayIso();
+  const safeDate = isValidIsoDate(options.date) ? options.date : todayIso;
+  const submittedAt = getServerTimeLabel();
+  const submittedById = cleanString(options.submittedById, 64);
+  const submittedByName = cleanString(options.submittedByName, 80);
+  const targetSections = Array.isArray(options.sections) && options.sections.length > 0
+    ? options.sections.filter((s) => s === '10b' || s === '11a')
+    : ['10b', '11a'];
+
+  for (const sec of targetSections) {
+    await upsertAttendanceLogRecord(safeSchoolId, safeDate, sec, (rec) => {
+      rec.submitted = true;
+      rec.submittedAt = submittedAt;
+      rec.submittedById = submittedById;
+      rec.submittedByName = submittedByName;
+    });
   }
 
-  localState.schools = localState.schools.map((s) =>
-    s.id === safeSchoolId ? { ...s, rollSubmitted: true, rollSubmittedAt: '8:32 AM' } : s
-  );
-  localState.triageItems = localState.triageItems.map((t) =>
-    t.schoolId === safeSchoolId ? { ...t, nudged: true } : t
-  );
-  persistLocalStore();
+  // Update per-section rollSubmissions map & triage items if submitting for today
+  if (safeDate === todayIso) {
+    if (dbMode === 'mongodb') {
+      const schoolDoc = await SchoolModel.findOne({ id: safeSchoolId });
+      if (schoolDoc) {
+        const nextMap = { ...(schoolDoc.rollSubmissions || {}) };
+        for (const sec of targetSections) {
+          nextMap[`${todayIso}:${sec}`] = {
+            submitted: true,
+            submittedAt,
+            submittedByName,
+          };
+          nextMap[sec] = {
+            submitted: true,
+            submittedAt,
+            submittedByName,
+          };
+        }
+        schoolDoc.rollSubmissions = nextMap;
+        schoolDoc.markModified('rollSubmissions');
+        schoolDoc.rollSubmitted =
+          Boolean(nextMap['10b']?.submitted) && Boolean(nextMap['11a']?.submitted);
+        schoolDoc.rollSubmittedAt = submittedAt;
+        await schoolDoc.save();
+      }
+      if (submittedByName) {
+        await TriageItemModel.updateMany(
+          { schoolId: safeSchoolId, teacher: submittedByName },
+          { $set: { nudged: true } }
+        );
+      } else {
+        await TriageItemModel.updateMany({ schoolId: safeSchoolId }, { $set: { nudged: true } });
+      }
+    } else {
+      localState.schools = localState.schools.map((s) => {
+        if (s.id !== safeSchoolId) return s;
+        const nextMap = { ...(s.rollSubmissions || {}) };
+        for (const sec of targetSections) {
+          nextMap[`${todayIso}:${sec}`] = {
+            submitted: true,
+            submittedAt,
+            submittedByName,
+          };
+          nextMap[sec] = {
+            submitted: true,
+            submittedAt,
+            submittedByName,
+          };
+        }
+        return {
+          ...s,
+          rollSubmissions: nextMap,
+          rollSubmitted: Boolean(nextMap['10b']?.submitted) && Boolean(nextMap['11a']?.submitted),
+          rollSubmittedAt: submittedAt,
+        };
+      });
+      localState.triageItems = localState.triageItems.map((t) => {
+        if (t.schoolId !== safeSchoolId) return t;
+        if (submittedByName && String(t.teacher || '').toLowerCase() !== submittedByName.toLowerCase()) {
+          return t;
+        }
+        return { ...t, nudged: true };
+      });
+      persistLocalStore();
+    }
+  }
+
   return getWorkspaceSnapshot(safeSchoolId);
 }
 
@@ -1752,11 +2894,14 @@ export async function createInvoiceInDb(schoolId, input) {
   const studentId = cleanString(input.studentId, 40);
   const studentName = cleanString(input.studentName, 80);
   const feeHead = cleanString(input.feeHead, 80) || 'Tuition Fee';
-  const dueDate = cleanString(input.dueDate, 32) || 'Dec 28, 2026';
+  const dueDate = cleanString(input.dueDate, 32) || getFutureFullDateLabel(10);
   const amount = Math.max(0, Math.round(Number(input.amount) || 0));
-  const status = ['Overdue', 'Due Dec 18', 'Paid'].includes(input.status)
-    ? input.status
-    : 'Due Dec 18';
+  const rawStatus = cleanString(input.status, 30);
+  const status = ['Overdue', 'Due', 'Due Dec 18', 'Paid'].includes(rawStatus)
+    ? rawStatus === 'Due Dec 18'
+      ? 'Due'
+      : rawStatus
+    : 'Due';
   const allowedModes = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
   const paymentMode =
     status === 'Paid' && allowedModes.includes(input.paymentMode)
@@ -1765,12 +2910,12 @@ export async function createInvoiceInDb(schoolId, input) {
         ? 'UPI'
         : '';
 
-  const invNum = Math.floor(2100 + Math.random() * 800);
+  const invNum = Math.floor(2100 + Math.random() * 7800);
   const receiptNo =
     status === 'Paid' ? `RCP-${(school.code || 'SC').toUpperCase()}-${invNum}` : '';
   const newInvoice = {
     schoolId: safeSchoolId,
-    id: `inv-${school.code.toLowerCase()}-${invNum}`,
+    id: `inv-${school.code.toLowerCase()}-${invNum}-${Date.now().toString().slice(-3)}`,
     studentId,
     studentName,
     invoiceCode: `#INV-${invNum}`,
@@ -1779,7 +2924,7 @@ export async function createInvoiceInDb(schoolId, input) {
     dueDate,
     amount,
     status,
-    paidDate: status === 'Paid' ? 'Dec 18' : undefined,
+    paidDate: status === 'Paid' ? getServerShortDateLabel() : undefined,
     paymentMode,
     paymentRef: cleanString(input.paymentRef, 60),
     receiptNo,
@@ -1794,6 +2939,91 @@ export async function createInvoiceInDb(schoolId, input) {
   localState.invoices = [newInvoice, ...localState.invoices];
   persistLocalStore();
   return getWorkspaceSnapshot(safeSchoolId);
+}
+
+export async function createBulkInvoicesInDb(schoolId, input = {}) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const school = await getSchoolRecord(safeSchoolId);
+  if (!school) return { createdCount: 0, skippedCount: 0 };
+
+  const targetSection = ['10b', '11a'].includes(input.section) ? input.section : 'all';
+  const feeHead = cleanString(input.feeHead, 80) || 'Term II Tuition Fee';
+  const dueDate = cleanString(input.dueDate, 32) || getFutureFullDateLabel(10);
+  const amount = Math.max(0, Math.round(Number(input.amount) || 0));
+  const rawStatus = cleanString(input.status, 30);
+  const status = ['Overdue', 'Due', 'Paid'].includes(rawStatus) ? rawStatus : 'Due';
+  const skipExisting = input.skipExisting !== false;
+
+  if (amount <= 0) {
+    return { createdCount: 0, skippedCount: 0 };
+  }
+
+  let schoolStudents;
+  let existingInvoices;
+  if (dbMode === 'mongodb') {
+    [schoolStudents, existingInvoices] = await Promise.all([
+      StudentModel.find({ schoolId: safeSchoolId }).lean(),
+      FeeInvoiceModel.find({ schoolId: safeSchoolId }).lean(),
+    ]);
+  } else {
+    schoolStudents = localState.students.filter((s) => s.schoolId === safeSchoolId);
+    existingInvoices = localState.invoices.filter((i) => i.schoolId === safeSchoolId);
+  }
+
+  const eligibleStudents = schoolStudents.filter((s) =>
+    targetSection === 'all' ? true : normalizeSectionFromGrade(s.grade) === targetSection
+  );
+
+  const feeHeadLower = feeHead.toLowerCase();
+  const existingKeys = new Set(
+    existingInvoices.map(
+      (inv) => `${String(inv.studentId || inv.studentName || '').toLowerCase()}::${String(inv.feeHead || '').toLowerCase()}`
+    )
+  );
+
+  const toCreate = [];
+  let skippedCount = 0;
+  const nowStamp = Date.now().toString().slice(-4);
+  for (let i = 0; i < eligibleStudents.length; i += 1) {
+    const stu = eligibleStudents[i];
+    const keyById = `${String(stu.id || '').toLowerCase()}::${feeHeadLower}`;
+    const keyByName = `${String(stu.name || '').toLowerCase()}::${feeHeadLower}`;
+    if (skipExisting && (existingKeys.has(keyById) || existingKeys.has(keyByName))) {
+      skippedCount += 1;
+      continue;
+    }
+    const invNum = Math.floor(2100 + Math.random() * 7800);
+    const receiptNo =
+      status === 'Paid' ? `RCP-${(school.code || 'SC').toUpperCase()}-${invNum}` : '';
+    toCreate.push({
+      schoolId: safeSchoolId,
+      id: `inv-${school.code.toLowerCase()}-b${invNum}-${nowStamp}${i}`,
+      studentId: stu.id,
+      studentName: stu.name,
+      invoiceCode: `#INV-${invNum}`,
+      campusName: school.name,
+      feeHead,
+      dueDate,
+      amount,
+      status,
+      paidDate: status === 'Paid' ? getServerShortDateLabel() : undefined,
+      paymentMode: status === 'Paid' ? 'UPI' : '',
+      paymentRef: '',
+      receiptNo,
+      reminded: false,
+    });
+  }
+
+  if (toCreate.length > 0) {
+    if (dbMode === 'mongodb') {
+      await FeeInvoiceModel.insertMany(toCreate);
+    } else {
+      localState.invoices = [...toCreate, ...localState.invoices];
+      persistLocalStore();
+    }
+  }
+
+  return { createdCount: toCreate.length, skippedCount };
 }
 
 export async function getInvoiceByIdInDb(schoolId, id) {
@@ -1871,13 +3101,14 @@ export async function markInvoicePaidInDb(schoolId, id, paymentMode = 'UPI') {
   const suffix = String(existing?.invoiceCode || safeId).replace(/[^0-9]/g, '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
   const receiptNo = existing?.receiptNo || `RCP-${(school?.code || 'SC').toUpperCase()}-${suffix}`;
 
+  const paidDateLabel = getServerShortDateLabel();
   if (dbMode === 'mongodb') {
     await FeeInvoiceModel.updateOne(
       { schoolId: safeSchoolId, id: safeId },
       {
         $set: {
           status: 'Paid',
-          paidDate: 'Dec 18',
+          paidDate: paidDateLabel,
           paymentMode: safeMode,
           receiptNo,
           reminded: false,
@@ -1891,7 +3122,7 @@ export async function markInvoicePaidInDb(schoolId, id, paymentMode = 'UPI') {
       ? {
           ...inv,
           status: 'Paid',
-          paidDate: 'Dec 18',
+          paidDate: paidDateLabel,
           paymentMode: safeMode,
           receiptNo,
           reminded: false,
@@ -2094,20 +3325,83 @@ export async function decideLeaveRequestInDb(schoolId, id, { status, reviewedBy,
   const safeReviewer = cleanString(reviewedBy, 80);
   const safeNote = cleanString(decisionNote, 240);
 
+  const target = await getLeaveRequestByIdInDb(safeSchoolId, safeId);
+  if (!target) return false;
+
   if (dbMode === 'mongodb') {
     await LeaveRequestModel.updateOne(
       { schoolId: safeSchoolId, id: safeId },
       { $set: { status: safeStatus, reviewedBy: safeReviewer, decisionNote: safeNote } }
     );
-    return true;
+  } else {
+    localState.leaveRequests = (localState.leaveRequests || []).map((lv) =>
+      lv.schoolId === safeSchoolId && lv.id === safeId
+        ? { ...lv, status: safeStatus, reviewedBy: safeReviewer, decisionNote: safeNote }
+        : lv
+    );
+    persistLocalStore();
   }
-  localState.leaveRequests = (localState.leaveRequests || []).map((lv) =>
-    lv.schoolId === safeSchoolId && lv.id === safeId
-      ? { ...lv, status: safeStatus, reviewedBy: safeReviewer, decisionNote: safeNote }
-      : lv
+
+  // Operational workflow automation when a student leave / early pickup is approved
+  if (safeStatus === 'Approved' && target.type === 'student') {
+    const todayShort = getServerShortDateLabel();
+    const nowTime = getServerTimeLabel();
+    if (target.category === 'Early Pickup') {
+      await addCareItemInDb(safeSchoolId, {
+        category: 'Gate',
+        title: `Early pickup pass · ${target.applicantName}`,
+        subtitle: `${target.dateRange} · ${target.reason} (Approved by ${safeReviewer || 'Office'})`,
+        status: 'Verified',
+      });
+    } else if (
+      target.studentId &&
+      (target.category === 'Sick Leave' || target.category === 'Family Leave')
+    ) {
+      const historyEntry = {
+        date: `${todayShort} · Approved Leave`,
+        gate: target.category,
+        detail: `${target.dateRange} · Approved by ${safeReviewer || 'Office'} at ${nowTime}`,
+        status: 'Excused',
+      };
+      if (dbMode === 'mongodb') {
+        await StudentModel.updateOne(
+          { schoolId: safeSchoolId, id: target.studentId },
+          {
+            $set: { statusToday: 'Excused', statusBadgeText: 'Excused' },
+            $push: { attendanceHistory: { $each: [historyEntry], $position: 0 } },
+          }
+        );
+      } else {
+        localState.students = localState.students.map((s) =>
+          s.schoolId === safeSchoolId && s.id === target.studentId
+            ? {
+                ...s,
+                statusToday: 'Excused',
+                statusBadgeText: 'Excused',
+                attendanceHistory: [historyEntry, ...(s.attendanceHistory || [])],
+              }
+            : s
+        );
+        persistLocalStore();
+      }
+    }
+  }
+  return true;
+}
+
+export async function deleteLeaveRequestInDb(schoolId, id) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const safeId = cleanString(id, 60);
+  if (dbMode === 'mongodb') {
+    const res = await LeaveRequestModel.deleteOne({ schoolId: safeSchoolId, id: safeId });
+    return res.deletedCount > 0;
+  }
+  const before = (localState.leaveRequests || []).length;
+  localState.leaveRequests = (localState.leaveRequests || []).filter(
+    (lv) => !(lv.schoolId === safeSchoolId && lv.id === safeId)
   );
   persistLocalStore();
-  return true;
+  return (localState.leaveRequests || []).length < before;
 }
 
 // ============================================================================
@@ -2140,7 +3434,7 @@ export async function createNoticeInDb(schoolId, input) {
     authorId: cleanString(input.authorId, 64),
     authorName: cleanString(input.authorName, 80) || 'School Office',
     authorRole: cleanString(input.authorRole, 24) || 'admin',
-    dateLabel: 'Dec 18',
+    dateLabel: getServerShortDateLabel(),
   };
 
   if (dbMode === 'mongodb') {
@@ -2191,6 +3485,21 @@ export async function addCareItemInDb(schoolId, input) {
   localState.careItems = [newItem, ...localState.careItems];
   persistLocalStore();
   return getWorkspaceSnapshot(safeSchoolId);
+}
+
+export async function deleteCareItemInDb(schoolId, id) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const safeId = cleanString(id, 60);
+  if (dbMode === 'mongodb') {
+    const res = await CareItemModel.deleteOne({ schoolId: safeSchoolId, id: safeId });
+    return res.deletedCount > 0;
+  }
+  const before = (localState.careItems || []).length;
+  localState.careItems = (localState.careItems || []).filter(
+    (c) => !(c.schoolId === safeSchoolId && c.id === safeId)
+  );
+  persistLocalStore();
+  return (localState.careItems || []).length < before;
 }
 
 export async function updateSettingsInDb(schoolId, next) {
@@ -2249,30 +3558,79 @@ export async function updateSettingsInDb(schoolId, next) {
   return getWorkspaceSnapshot(safeSchoolId);
 }
 
-export async function payParentLabFeeInDb(schoolId) {
+export async function payParentLabFeeInDb(schoolId, studentId = '', auth = null) {
   const safeSchoolId = cleanString(schoolId, 60);
+  const linkedIds = Array.isArray(auth?.linkedStudentIds) ? auth.linkedStudentIds : [];
+  const targetId = cleanString(studentId, 40) || linkedIds[0] || '';
+  if (!targetId) return getWorkspaceSnapshot(safeSchoolId, auth);
+
+  const paidDate = getServerShortDateLabel();
+  let studentDoc = null;
   if (dbMode === 'mongodb') {
-    await SchoolModel.updateOne({ id: safeSchoolId }, { $set: { parentLabFeePaid: true } });
-    return getWorkspaceSnapshot(safeSchoolId);
+    studentDoc = await StudentModel.findOne({ schoolId: safeSchoolId, id: targetId });
+    if (studentDoc && !studentDoc.excursionFeePaid) {
+      studentDoc.excursionFeePaid = true;
+      studentDoc.excursionFeePaidAt = paidDate;
+      await studentDoc.save();
+      await createInvoiceInDb(safeSchoolId, {
+        studentId: studentDoc.id,
+        studentName: studentDoc.name,
+        feeHead: 'Science Practical & Excursion Fee',
+        dueDate: paidDate,
+        amount: 1450,
+        status: 'Paid',
+        paymentMode: 'UPI',
+        paymentRef: `UPI-${Date.now().toString().slice(-8)}`,
+      });
+    }
+    return getWorkspaceSnapshot(safeSchoolId, auth);
   }
-  localState.schools = localState.schools.map((s) =>
-    s.id === safeSchoolId ? { ...s, parentLabFeePaid: true } : s
+
+  const targetStudent = localState.students.find(
+    (s) => s.schoolId === safeSchoolId && s.id === targetId
   );
-  persistLocalStore();
-  return getWorkspaceSnapshot(safeSchoolId);
+  if (targetStudent && !targetStudent.excursionFeePaid) {
+    localState.students = localState.students.map((s) =>
+      s.schoolId === safeSchoolId && s.id === targetId
+        ? { ...s, excursionFeePaid: true, excursionFeePaidAt: paidDate }
+        : s
+    );
+    persistLocalStore();
+    await createInvoiceInDb(safeSchoolId, {
+      studentId: targetStudent.id,
+      studentName: targetStudent.name,
+      feeHead: 'Science Practical & Excursion Fee',
+      dueDate: paidDate,
+      amount: 1450,
+      status: 'Paid',
+      paymentMode: 'UPI',
+      paymentRef: `UPI-${Date.now().toString().slice(-8)}`,
+    });
+  }
+  return getWorkspaceSnapshot(safeSchoolId, auth);
 }
 
-export async function signParentSlipInDb(schoolId) {
+export async function signParentSlipInDb(schoolId, studentId = '', auth = null) {
   const safeSchoolId = cleanString(schoolId, 60);
+  const linkedIds = Array.isArray(auth?.linkedStudentIds) ? auth.linkedStudentIds : [];
+  const targetId = cleanString(studentId, 40) || linkedIds[0] || '';
+  if (!targetId) return getWorkspaceSnapshot(safeSchoolId, auth);
+
+  const signedAt = getServerShortDateLabel();
   if (dbMode === 'mongodb') {
-    await SchoolModel.updateOne({ id: safeSchoolId }, { $set: { parentSlipSigned: true } });
-    return getWorkspaceSnapshot(safeSchoolId);
+    await StudentModel.updateOne(
+      { schoolId: safeSchoolId, id: targetId },
+      { $set: { excursionSlipSigned: true, excursionSlipSignedAt: signedAt } }
+    );
+    return getWorkspaceSnapshot(safeSchoolId, auth);
   }
-  localState.schools = localState.schools.map((s) =>
-    s.id === safeSchoolId ? { ...s, parentSlipSigned: true } : s
+  localState.students = localState.students.map((s) =>
+    s.schoolId === safeSchoolId && s.id === targetId
+      ? { ...s, excursionSlipSigned: true, excursionSlipSignedAt: signedAt }
+      : s
   );
   persistLocalStore();
-  return getWorkspaceSnapshot(safeSchoolId);
+  return getWorkspaceSnapshot(safeSchoolId, auth);
 }
 
 export async function resetWorkspaceInDb(schoolId) {
@@ -2295,6 +3653,7 @@ export async function resetWorkspaceInDb(schoolId) {
       LeaveRequestModel.deleteMany({ schoolId: safeSchoolId }),
       NoticeModel.deleteMany({ schoolId: safeSchoolId }),
       CareItemModel.deleteMany({ schoolId: safeSchoolId }),
+      AttendanceLogModel.deleteMany({ schoolId: safeSchoolId }),
     ]);
 
     if (seedSchool) {
@@ -2337,6 +3696,8 @@ export async function resetWorkspaceInDb(schoolId) {
           $set: {
             rollSubmitted: false,
             rollSubmittedAt: '',
+            rollSubmissions: {},
+            timetable: null,
             publishedSections: { '10b': false, '11a': false },
             parentLabFeePaid: false,
             parentSlipSigned: false,
@@ -2356,6 +3717,7 @@ export async function resetWorkspaceInDb(schoolId) {
   localState.leaveRequests = (localState.leaveRequests || []).filter((l) => l.schoolId !== safeSchoolId);
   localState.notices = (localState.notices || []).filter((n) => n.schoolId !== safeSchoolId);
   localState.careItems = localState.careItems.filter((c) => c.schoolId !== safeSchoolId);
+  localState.attendanceLogs = (localState.attendanceLogs || []).filter((l) => l.schoolId !== safeSchoolId);
 
   if (seedSchool) {
     localState.schools = localState.schools.map((s) =>
@@ -2387,6 +3749,8 @@ export async function resetWorkspaceInDb(schoolId) {
             ...s,
             rollSubmitted: false,
             rollSubmittedAt: '',
+            rollSubmissions: {},
+            timetable: null,
             publishedSections: { '10b': false, '11a': false },
             parentLabFeePaid: false,
             parentSlipSigned: false,
@@ -2642,6 +4006,9 @@ export async function getAllowedMessageContactsInDb(schoolId, auth) {
       title: u.title || '',
       email: ['school_admin', 'admin', 'faculty', 'finance'].includes(auth.role) ? u.email : '',
       assignedSections: u.assignedSections || [],
+      linkedStudentIds: ['school_admin', 'admin', 'faculty', 'finance'].includes(auth.role)
+        ? u.linkedStudentIds || []
+        : [],
       linkedStudentLabel:
         (u.role === 'student' || u.role === 'parent') && (u.linkedStudentIds || []).length > 0
           ? u.linkedStudentIds
