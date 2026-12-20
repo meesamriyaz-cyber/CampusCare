@@ -11,12 +11,26 @@ const VIEW_TO_ROUTE = {
   'attendance-roll': '/(tabs)/roll',
   fees: '/(tabs)/fees',
   timetable: '/(tabs)/schedule',
-  messages: '/(tabs)/more',
-  care: '/(tabs)/more',
+  gradebook: '/(tabs)/grades',
+  students: '/(tabs)/students',
+  settings: '/(tabs)',
+  messages: '/(tabs)/more?tab=messages',
+  care: '/(tabs)/more?tab=care',
+  leave: '/(tabs)/more?tab=leave',
 };
 
 export default function NotificationsScreen() {
-  const { notifications, colors } = useMobileCampus();
+  const { notifications, role, colors } = useMobileCampus();
+
+  const resolveRoute = (targetView) => {
+    if (targetView === 'fees' && (role === 'faculty' || role === 'school_admin')) {
+      return '/(tabs)';
+    }
+    if (targetView === 'attendance-roll' && (role === 'parent' || role === 'student')) {
+      return '/(tabs)/more?tab=leave';
+    }
+    return VIEW_TO_ROUTE[targetView] || '/(tabs)';
+  };
 
   const dotColor = (tone) => {
     if (tone === 'error') return colors.error;
@@ -53,7 +67,7 @@ export default function NotificationsScreen() {
               key={item.id}
               onPress={() => {
                 router.back();
-                router.push(VIEW_TO_ROUTE[item.targetView] || '/(tabs)');
+                router.push(resolveRoute(item.targetView));
               }}
               style={[
                 styles.row,

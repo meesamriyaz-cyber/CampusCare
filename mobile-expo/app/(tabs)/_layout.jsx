@@ -13,12 +13,25 @@ export default function TabsLayout() {
   }
 
   const isStaffRollRole = role === 'admin' || role === 'faculty';
+  const showRollTab =
+    role === 'admin' || role === 'faculty' || role === 'school_admin' || role === 'finance';
+  const showFeesTab =
+    role === 'admin' || role === 'finance' || role === 'parent' || role === 'student';
+  const showGradesTab = role === 'faculty' || role === 'parent' || role === 'student';
+  const showStudentsTab =
+    role === 'admin' || role === 'school_admin' || role === 'finance';
+  const showScheduleTab =
+    role === 'school_admin' || role === 'faculty' || role === 'parent' || role === 'student';
+
   const homeLabel =
     role === 'parent' || role === 'student'
       ? 'Portal'
-      : role === 'faculty' || role === 'finance'
-        ? 'Desk'
-        : 'Home';
+      : role === 'school_admin'
+        ? 'Admin'
+        : role === 'faculty' || role === 'finance'
+          ? 'Desk'
+          : 'Home';
+
   const bottomInset = Math.max(insets.bottom, 10);
 
   return (
@@ -52,6 +65,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="roll"
         options={{
+          href: showRollTab ? undefined : null,
           title: isStaffRollRole ? 'Roll' : 'Leave',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
@@ -71,8 +85,19 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="grades"
+        options={{
+          href: showGradesTab ? undefined : null,
+          title: role === 'faculty' ? 'Grades' : 'Reports',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'school' : 'school-outline'} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="fees"
         options={{
+          href: showFeesTab ? undefined : null,
           title: 'Fees',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'wallet' : 'wallet-outline'} size={size} color={color} />
@@ -80,8 +105,19 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="students"
+        options={{
+          href: showStudentsTab ? undefined : null,
+          title: 'Students',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'people' : 'people-outline'} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="schedule"
         options={{
+          href: showScheduleTab ? undefined : null,
           title: 'Schedule',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'calendar' : 'calendar-outline'} size={size} color={color} />
@@ -95,7 +131,7 @@ export default function TabsLayout() {
           tabBarBadge: unreadMessagesCount > 0 ? Math.min(unreadMessagesCount, 9) : undefined,
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
-              name={focused ? 'chatbubbles' : 'chatbubbles-outline'}
+              name={focused ? 'grid' : 'grid-outline'}
               size={size}
               color={color}
             />

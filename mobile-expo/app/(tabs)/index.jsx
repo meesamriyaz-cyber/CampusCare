@@ -30,13 +30,27 @@ import { shareCsvFile } from '../../src/lib/exports';
 
 function statusTone(status) {
   const s = String(status || '').toLowerCase();
-  if (s === 'paid' || s === 'present' || s === 'approved' || s === 'verified' || s === 'on schedule') {
+  if (
+    s === 'paid' ||
+    s === 'present' ||
+    s === 'approved' ||
+    s === 'verified' ||
+    s === 'on schedule' ||
+    s === 'active'
+  ) {
     return 'success';
   }
-  if (s === 'overdue' || s === 'absent' || s === 'declined' || s === 'cancelled') {
+  if (s === 'overdue' || s === 'absent' || s === 'declined' || s === 'cancelled' || s === 'suspended') {
     return 'error';
   }
-  if (s === 'late' || s === 'pending' || s === 'pending verification' || s === 'sub' || s === 'cover') {
+  if (
+    s === 'late' ||
+    s === 'pending' ||
+    s === 'pending verification' ||
+    s === 'sub' ||
+    s === 'cover' ||
+    s === 'trial'
+  ) {
     return 'warning';
   }
   return 'neutral';
@@ -57,6 +71,9 @@ export default function DashboardScreen() {
     refreshConversations,
     todayIso,
     students,
+    schoolUsers,
+    triageItems,
+    careItems,
     rollStudents,
     rollSubmissions,
     invoices,
@@ -72,25 +89,26 @@ export default function DashboardScreen() {
 
   const isParentOrStudent = role === 'parent' || role === 'student';
   const isFinance = role === 'finance';
-  const isTeacherOrAdmin = role === 'admin' || role === 'school_admin' || role === 'faculty';
-  const canRoll = role === 'admin' || role === 'faculty';
+  const isSchoolAdmin = role === 'school_admin';
+  const isPrincipal = role === 'admin';
+  const isFaculty = role === 'faculty';
+  const canRoll = isPrincipal || isFaculty;
 
   const allowedSections = useMemo(() => {
-    if (role === 'faculty') {
-      const assigned = Array.isArray(currentUser?.assignedSections)
+    if (isFaculty) {
+      return Array.isArray(currentUser?.assignedSections)
         ? currentUser.assignedSections.filter((sec) => sec === '10b' || sec === '11a')
         : [];
-      return assigned.length > 0 ? assigned : ['10b'];
     }
     return ['10b', '11a'];
-  }, [currentUser?.assignedSections, role]);
+  }, [currentUser?.assignedSections, isFaculty]);
 
   const [selectedChildId, setSelectedChildId] = useState('');
-  const [selectedSection, setSelectedSection] = useState(allowedSections[0] || '10b');
+  const [selectedSection, setSelectedSection] = useState(allowedSections[0] || '');
 
   const activeSection = allowedSections.includes(selectedSection)
     ? selectedSection
-    : allowedSections[0] || '10b';
+    : allowedSections[0] || '';
 
   const activeChild = useMemo(() => {
     if (!students.length) return null;
@@ -98,6 +116,7 @@ export default function DashboardScreen() {
   }, [selectedChildId, students]);
 
   const sectionRollStudents = useMemo(() => {
+    if (!activeSection) return [];
     return rollStudents.filter((r) => !r.section || r.section === activeSection);
   }, [activeSection, rollStudents]);
 
@@ -114,7 +133,7 @@ export default function DashboardScreen() {
     );
   }, [sectionRollStudents]);
 
-  const rollMeta = rollSubmissions?.[activeSection] || {};
+  const rollMeta = activeSection ? rollSubmissions?.[activeSection] || {} : {};
   const todayDay = getCurrentTimetableDay();
   const todaySlots = Array.isArray(timetable?.[todayDay]) ? timetable[todayDay] : [];
 
@@ -144,15 +163,38 @@ export default function DashboardScreen() {
   const childDueTotal = useMemo(
     () =>
       childInvoices.reduce(
-        (sum, inv) => (String(inv.status || '').toLowerCase() === 'paid' ? sum : sum + (Number(inv.amount) || 0)),
+        (sum, inv) =>
+          String(inv.status || '').toLowerCase() === 'paid'
+            ? sum
+            : sum + (Number(inv.amount) || 0),
         0
       ),
     [childInvoices]
   );
 
-  const pendingLeaves = useMemo(
-    () => leaveRequests.filter((lv) => String(lv.status || '').toLowerCase() === 'pending'),
-    [leaveRequests]
+  const canDecideLeave = (lv) => {
+    if (!lv || String(lv.status || '').toLowerCase() !== 'pending') return false;
+    if (lv.applicantId && lv.applicantId === currentUser?.id) return false;
+    if (isPrincipal || isSchoolAdmin) return true;
+    if (isFaculty) {
+      return lv.type === 'student' && Boolean(lv.section && allowedSections.includes(lv.section));
+    }
+    return false;
+  };
+
+  const actionablePendingLeaves = useMemo(
+    () => leaveRequests.filter((lv) => canDecideLeave(lv)),
+    [allowedSections, currentUser?.id, isFaculty, isPrincipal, isSchoolAdmin, leaveRequests]
+  );
+
+  const openTriageCount = useMemo(
+    () => triageItems.filter((t) => !t.nudged).length,
+    [triageItems]
+  );
+
+  const openCareCount = useMemo(
+    () => careItems.filter((c) => String(c.status || '').toLowerCase() === 'open').length,
+    [careItems]
   );
 
   const handleRefresh = async () => {
@@ -160,6 +202,7 @@ export default function DashboardScreen() {
   };
 
   const handleExportRollCsv = async () => {
+    if (!activeSection) return;
     try {
       const headers = ['Student ID', 'Name', 'Section', 'Status', 'Gate Detail', 'Date'];
       const rows = sectionRollStudents.map((r) => [
@@ -237,13 +280,76 @@ export default function DashboardScreen() {
     </Card>
   );
 
+  const renderPendingLeavesCard = () => (
+    <Card colors={colors}>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>
+          Pending approvals ({actionablePendingLeaves.length})
+        </Text>
+        <Pressable onPress={() => router.push('/(tabs)/more?tab=leave')}>
+          <Text style={[styles.linkText, { color: colors.primary }]}>View all</Text>
+        </Pressable>
+      </View>
+      {actionablePendingLeaves.length === 0 ? (
+        <EmptyState
+          icon="checkmark-circle-outline"
+          title="No pending approvals for you"
+          colors={colors}
+        />
+      ) : (
+        actionablePendingLeaves.slice(0, 3).map((lv, idx) => (
+          <View
+            key={lv.id}
+            style={[
+              { gap: 8 },
+              idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 },
+            ]}
+          >
+            <View style={styles.sectionHeaderRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.itemTitle, { color: colors.text }]}>
+                  {lv.applicantName} · {lv.category}
+                </Text>
+                <Text style={[styles.metaText, { color: colors.textMuted }]}>{lv.dateRange}</Text>
+              </View>
+              <Badge label={lv.type === 'staff' ? 'Staff' : 'Student'} colors={colors} />
+            </View>
+            <Text style={[styles.metaText, { color: colors.textMuted }]} numberOfLines={2}>
+              {lv.reason}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <ActionButton
+                label="Approve"
+                icon="checkmark-outline"
+                disabled={busy}
+                colors={colors}
+                style={{ flex: 1, minHeight: 40 }}
+                onPress={() => decideLeaveRequest(lv.id, 'Approved', 'Approved via mobile')}
+              />
+              <ActionButton
+                label="Decline"
+                variant="outline"
+                disabled={busy}
+                colors={colors}
+                style={{ flex: 1, minHeight: 40 }}
+                onPress={() => decideLeaveRequest(lv.id, 'Declined', 'Please contact office')}
+              />
+            </View>
+          </View>
+        ))
+      )}
+    </Card>
+  );
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
       {/* Top App Bar */}
       <View style={[styles.topBar, { borderBottomColor: colors.border }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
           <View style={[styles.brandBadge, { backgroundColor: colors.primary }]}>
-            <Text style={styles.brandText}>{getInitials(activeSchool?.shortName || activeSchool?.name)}</Text>
+            <Text style={styles.brandText}>
+              {getInitials(activeSchool?.shortName || activeSchool?.name)}
+            </Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.schoolName, { color: colors.text }]} numberOfLines={1}>
@@ -315,12 +421,7 @@ export default function DashboardScreen() {
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: active ? '#FFFFFF' : colors.text },
-                        ]}
-                      >
+                      <Text style={[styles.chipText, { color: active ? '#FFFFFF' : colors.text }]}>
                         {child.name} ({child.grade})
                       </Text>
                     </Pressable>
@@ -343,7 +444,9 @@ export default function DashboardScreen() {
                       tone={statusTone(activeChild.statusToday)}
                       colors={colors}
                     />
-                    <Text style={[styles.childName, { color: colors.text }]}>{activeChild.name}</Text>
+                    <Text style={[styles.childName, { color: colors.text }]}>
+                      {activeChild.name}
+                    </Text>
                     <Text style={[styles.metaText, { color: colors.textMuted }]}>
                       Class {activeChild.grade} · {activeChild.gpa || '—'}
                     </Text>
@@ -353,13 +456,31 @@ export default function DashboardScreen() {
                   </View>
                 </View>
                 <View style={[styles.divider, { backgroundColor: colors.border }]} />
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={styles.sectionHeaderRow}>
                   <Text style={[styles.metaText, { color: colors.textMuted }]}>
                     Bus: {activeChild.busRoute || 'Self commute'}
                   </Text>
                   <Badge
                     label={`Term II · Sec ${studentSectionOf(activeChild.grade).toUpperCase()}`}
                     colors={colors}
+                  />
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <ActionButton
+                    label="Report & tasks"
+                    icon="school-outline"
+                    variant="outline"
+                    colors={colors}
+                    style={{ flex: 1, minHeight: 40 }}
+                    onPress={() => router.push('/(tabs)/grades')}
+                  />
+                  <ActionButton
+                    label="Leave / Pickup"
+                    icon="document-text-outline"
+                    variant="outline"
+                    colors={colors}
+                    style={{ flex: 1, minHeight: 40 }}
+                    onPress={() => router.push('/(tabs)/more?tab=leave')}
                   />
                 </View>
               </Card>
@@ -447,6 +568,64 @@ export default function DashboardScreen() {
           </>
         ) : null}
 
+        {/* School Admin Setup Dashboard (no Homeroom Roll / no Fees ledger) */}
+        {isSchoolAdmin ? (
+          <>
+            <HeroCard colors={colors}>
+              <View style={styles.sectionHeaderRow}>
+                <View style={{ gap: 2 }}>
+                  <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
+                    SCHOOL ADMIN · LICENSE &amp; SETUP
+                  </Text>
+                  <Text style={styles.heroTitle}>
+                    {activeSchool?.billing?.planName || activeSchool?.plan || 'Campus License'}
+                  </Text>
+                </View>
+                <Badge
+                  label={activeSchool?.status || activeSchool?.billing?.status || 'Active'}
+                  tone={statusTone(activeSchool?.status || 'Active')}
+                  colors={colors}
+                />
+              </View>
+              <View style={styles.kpiRow}>
+                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                  <Text style={styles.kpiVal}>{schoolUsers.length}</Text>
+                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Accounts</Text>
+                </View>
+                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                  <Text style={styles.kpiVal}>{students.length}</Text>
+                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Scholars</Text>
+                </View>
+                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                  <Text style={styles.kpiVal}>{openCareCount}</Text>
+                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Open Gate</Text>
+                </View>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <ActionButton
+                  label="Directory"
+                  icon="people-outline"
+                  variant="light"
+                  colors={colors}
+                  style={{ flex: 1 }}
+                  onPress={() => router.push('/(tabs)/students')}
+                />
+                <ActionButton
+                  label="Gate & Care"
+                  icon="shield-checkmark-outline"
+                  variant="light"
+                  colors={colors}
+                  style={{ flex: 1 }}
+                  onPress={() => router.push('/(tabs)/more?tab=care')}
+                />
+              </View>
+            </HeroCard>
+
+            {renderPendingLeavesCard()}
+            {renderTimetablePreview()}
+          </>
+        ) : null}
+
         {/* Finance View */}
         {isFinance ? (
           <>
@@ -458,7 +637,9 @@ export default function DashboardScreen() {
               <View style={styles.kpiRow}>
                 <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
                   <Text style={styles.kpiVal}>{formatINR(invoiceStats.due)}</Text>
-                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Outstanding</Text>
+                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
+                    Outstanding
+                  </Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
                   <Text style={styles.kpiVal}>{invoiceStats.pendingUtr}</Text>
@@ -469,18 +650,30 @@ export default function DashboardScreen() {
                   <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Overdue</Text>
                 </View>
               </View>
-              <ActionButton
-                label="Review fee ledger"
-                icon="wallet-outline"
-                variant="light"
-                colors={colors}
-                onPress={() => router.push('/(tabs)/fees')}
-              />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <ActionButton
+                  label="Fee ledger"
+                  icon="wallet-outline"
+                  variant="light"
+                  colors={colors}
+                  style={{ flex: 1 }}
+                  onPress={() => router.push('/(tabs)/fees')}
+                />
+                <ActionButton
+                  label="Students"
+                  icon="people-outline"
+                  variant="light"
+                  colors={colors}
+                  style={{ flex: 1 }}
+                  onPress={() => router.push('/(tabs)/students')}
+                />
+              </View>
             </HeroCard>
 
             <Card colors={colors}>
               <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent open challans</Text>
-              {invoices.filter((i) => String(i.status || '').toLowerCase() !== 'paid').slice(0, 4).length === 0 ? (
+              {invoices.filter((i) => String(i.status || '').toLowerCase() !== 'paid').slice(0, 4)
+                .length === 0 ? (
                 <EmptyState
                   icon="checkmark-circle-outline"
                   title="All challans settled"
@@ -495,12 +688,21 @@ export default function DashboardScreen() {
                       key={inv.id}
                       style={[
                         styles.actionRow,
-                        idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 },
+                        idx > 0 && {
+                          borderTopWidth: 1,
+                          borderTopColor: colors.border,
+                          paddingTop: 10,
+                        },
                       ]}
                     >
                       <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[styles.itemTitle, { color: colors.text }]}>{inv.studentName}</Text>
-                        <Text style={[styles.metaText, { color: colors.textMuted }]} numberOfLines={1}>
+                        <Text style={[styles.itemTitle, { color: colors.text }]}>
+                          {inv.studentName}
+                        </Text>
+                        <Text
+                          style={[styles.metaText, { color: colors.textMuted }]}
+                          numberOfLines={1}
+                        >
                           {inv.feeHead} · {formatINR(inv.amount)}
                         </Text>
                       </View>
@@ -512,157 +714,193 @@ export default function DashboardScreen() {
           </>
         ) : null}
 
-        {/* Teacher & Admin View */}
-        {isTeacherOrAdmin ? (
+        {/* Principal & Teacher Views */}
+        {isPrincipal || isFaculty ? (
           <>
-            {allowedSections.length > 1 ? (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                {allowedSections.map((sec) => {
-                  const active = sec === activeSection;
-                  return (
-                    <Pressable
-                      key={sec}
-                      onPress={() => setSelectedSection(sec)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? colors.primary : colors.card,
-                          borderColor: active ? colors.primary : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.chipText, { color: active ? '#FFFFFF' : colors.text }]}>
-                        Section {sec.toUpperCase()}
+            {isPrincipal ? (
+              <Card colors={colors}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>School pulse</Text>
+                <View style={styles.summaryRow}>
+                  <View style={[styles.summaryBox, { backgroundColor: colors.cardLow }]}>
+                    <Text style={[styles.summaryVal, { color: colors.primary }]}>
+                      {activeSchool?.metrics?.studentCount ?? students.length}
+                    </Text>
+                    <Text style={[styles.summaryLbl, { color: colors.textMuted }]}>Scholars</Text>
+                  </View>
+                  <View style={[styles.summaryBox, { backgroundColor: colors.cardLow }]}>
+                    <Text style={[styles.summaryVal, { color: colors.success }]}>
+                      {formatINR(invoiceStats.paid)}
+                    </Text>
+                    <Text style={[styles.summaryLbl, { color: colors.textMuted }]}>Collected</Text>
+                  </View>
+                  <View style={[styles.summaryBox, { backgroundColor: colors.cardLow }]}>
+                    <Text style={[styles.summaryVal, { color: colors.secondary }]}>
+                      {openTriageCount}
+                    </Text>
+                    <Text style={[styles.summaryLbl, { color: colors.textMuted }]}>Triage</Text>
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <ActionButton
+                    label="Schedule"
+                    icon="calendar-outline"
+                    variant="outline"
+                    colors={colors}
+                    style={{ flex: 1, minHeight: 40 }}
+                    onPress={() => router.push('/(tabs)/schedule')}
+                  />
+                  <ActionButton
+                    label="Gradebook"
+                    icon="school-outline"
+                    variant="outline"
+                    colors={colors}
+                    style={{ flex: 1, minHeight: 40 }}
+                    onPress={() => router.push('/(tabs)/grades')}
+                  />
+                </View>
+              </Card>
+            ) : null}
+
+            {allowedSections.length === 0 ? (
+              <Card colors={colors}>
+                <EmptyState
+                  icon="people-outline"
+                  title="No class sections assigned"
+                  subtitle="Contact School Admin to assign your teaching sections."
+                  colors={colors}
+                />
+              </Card>
+            ) : (
+              <>
+                {allowedSections.length > 1 ? (
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    {allowedSections.map((sec) => {
+                      const active = sec === activeSection;
+                      return (
+                        <Pressable
+                          key={sec}
+                          onPress={() => setSelectedSection(sec)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active ? colors.primary : colors.card,
+                              borderColor: active ? colors.primary : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[styles.chipText, { color: active ? '#FFFFFF' : colors.text }]}
+                          >
+                            Section {sec.toUpperCase()}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+
+                <HeroCard colors={colors}>
+                  <View style={styles.sectionHeaderRow}>
+                    <View style={{ gap: 2 }}>
+                      <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
+                        HOMEROOM ROLL · SEC {activeSection.toUpperCase()}
                       </Text>
-                    </Pressable>
-                  );
-                })}
+                      <Text style={styles.heroTitle}>{todayIso}</Text>
+                    </View>
+                    <Badge
+                      label={rollMeta.submitted ? 'Submitted' : 'Open'}
+                      tone={rollMeta.submitted ? 'success' : 'warning'}
+                      colors={colors}
+                    />
+                  </View>
+
+                  <View style={styles.kpiRow}>
+                    <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                      <Text style={styles.kpiVal}>{rollCounts.present}</Text>
+                      <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
+                        Present
+                      </Text>
+                    </View>
+                    <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                      <Text style={styles.kpiVal}>{rollCounts.late}</Text>
+                      <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Late</Text>
+                    </View>
+                    <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                      <Text style={styles.kpiVal}>{rollCounts.absent}</Text>
+                      <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
+                        Absent
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    {canRoll ? (
+                      <ActionButton
+                        label="Mark all present"
+                        icon="checkmark-done-outline"
+                        variant="light"
+                        disabled={busy || sectionRollStudents.length === 0}
+                        colors={colors}
+                        style={{ flex: 1 }}
+                        onPress={() => markAllPresent(activeSection, todayIso)}
+                      />
+                    ) : null}
+                    <ActionButton
+                      label="Open Roll"
+                      icon="checkbox-outline"
+                      variant="light"
+                      colors={colors}
+                      style={{ flex: 1 }}
+                      onPress={() => router.push('/(tabs)/roll')}
+                    />
+                  </View>
+                  <Pressable
+                    onPress={handleExportRollCsv}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                      paddingTop: 2,
+                    }}
+                  >
+                    <Ionicons name="share-outline" size={16} color={colors.onPrimaryContainer} />
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: '600',
+                        color: colors.onPrimaryContainer,
+                      }}
+                    >
+                      Export Section {activeSection.toUpperCase()} CSV
+                    </Text>
+                  </Pressable>
+                </HeroCard>
+              </>
+            )}
+
+            {isFaculty ? (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <ActionButton
+                  label="Gradebook"
+                  icon="school-outline"
+                  variant="outline"
+                  colors={colors}
+                  style={{ flex: 1, minHeight: 42 }}
+                  onPress={() => router.push('/(tabs)/grades')}
+                />
+                <ActionButton
+                  label="My Students"
+                  icon="people-outline"
+                  variant="outline"
+                  colors={colors}
+                  style={{ flex: 1, minHeight: 42 }}
+                  onPress={() => router.push('/(tabs)/students')}
+                />
               </View>
             ) : null}
 
-            <HeroCard colors={colors}>
-              <View style={styles.sectionHeaderRow}>
-                <View style={{ gap: 2 }}>
-                  <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
-                    HOMEROOM ROLL · SEC {activeSection.toUpperCase()}
-                  </Text>
-                  <Text style={styles.heroTitle}>{todayIso}</Text>
-                </View>
-                <Badge
-                  label={rollMeta.submitted ? 'Submitted' : 'Open'}
-                  tone={rollMeta.submitted ? 'success' : 'warning'}
-                  colors={colors}
-                />
-              </View>
-
-              <View style={styles.kpiRow}>
-                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{rollCounts.present}</Text>
-                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Present</Text>
-                </View>
-                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{rollCounts.late}</Text>
-                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Late</Text>
-                </View>
-                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{rollCounts.absent}</Text>
-                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Absent</Text>
-                </View>
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                {canRoll ? (
-                  <ActionButton
-                    label="Mark all present"
-                    icon="checkmark-done-outline"
-                    variant="light"
-                    disabled={busy || sectionRollStudents.length === 0}
-                    colors={colors}
-                    style={{ flex: 1 }}
-                    onPress={() => markAllPresent(activeSection, todayIso)}
-                  />
-                ) : null}
-                <ActionButton
-                  label={canRoll ? 'Open Roll' : 'Open Leave'}
-                  icon={canRoll ? 'checkbox-outline' : 'document-text-outline'}
-                  variant="light"
-                  colors={colors}
-                  style={{ flex: 1 }}
-                  onPress={() => router.push('/(tabs)/roll')}
-                />
-              </View>
-              <Pressable
-                onPress={handleExportRollCsv}
-                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingTop: 2 }}
-              >
-                <Ionicons name="share-outline" size={16} color={colors.onPrimaryContainer} />
-                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.onPrimaryContainer }}>
-                  Export Section {activeSection.toUpperCase()} CSV
-                </Text>
-              </Pressable>
-            </HeroCard>
-
-            <Card colors={colors}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                  Pending leave requests ({pendingLeaves.length})
-                </Text>
-                <Pressable onPress={() => router.push('/(tabs)/more')}>
-                  <Text style={[styles.linkText, { color: colors.primary }]}>View all</Text>
-                </Pressable>
-              </View>
-              {pendingLeaves.length === 0 ? (
-                <EmptyState
-                  icon="checkmark-circle-outline"
-                  title="No pending leave requests"
-                  colors={colors}
-                />
-              ) : (
-                pendingLeaves.slice(0, 3).map((lv, idx) => (
-                  <View
-                    key={lv.id}
-                    style={[
-                      { gap: 8 },
-                      idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 },
-                    ]}
-                  >
-                    <View style={styles.sectionHeaderRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.itemTitle, { color: colors.text }]}>
-                          {lv.applicantName} · {lv.category}
-                        </Text>
-                        <Text style={[styles.metaText, { color: colors.textMuted }]}>
-                          {lv.dateRange}
-                        </Text>
-                      </View>
-                      <Badge label={lv.type === 'staff' ? 'Staff' : 'Student'} colors={colors} />
-                    </View>
-                    <Text style={[styles.metaText, { color: colors.textMuted }]} numberOfLines={2}>
-                      {lv.reason}
-                    </Text>
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      <ActionButton
-                        label="Approve"
-                        icon="checkmark-outline"
-                        disabled={busy}
-                        colors={colors}
-                        style={{ flex: 1, minHeight: 40 }}
-                        onPress={() => decideLeaveRequest(lv.id, 'Approved', 'Approved via mobile')}
-                      />
-                      <ActionButton
-                        label="Decline"
-                        variant="outline"
-                        disabled={busy}
-                        colors={colors}
-                        style={{ flex: 1, minHeight: 40 }}
-                        onPress={() => decideLeaveRequest(lv.id, 'Declined', 'Please contact office')}
-                      />
-                    </View>
-                  </View>
-                ))
-              )}
-            </Card>
-
+            {renderPendingLeavesCard()}
             {renderTimetablePreview()}
           </>
         ) : null}
@@ -788,6 +1026,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   kpiLbl: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  summaryBox: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    gap: 2,
+  },
+  summaryVal: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  summaryLbl: {
     fontSize: 11,
     fontWeight: '600',
   },
