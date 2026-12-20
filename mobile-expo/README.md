@@ -1,6 +1,6 @@
 # CampusCare Mobile (Expo Android Companion)
 
-Pure JavaScript (`.js`/`.jsx`) Expo companion app for Android built with Expo SDK 53 and Expo Router. It connects directly to the existing CampusCare Express backend without modifying the desktop web app.
+Pure JavaScript (`.js`/`.jsx`) Expo companion app for Android built with Expo SDK 57 and Expo Router. It connects directly to the existing CampusCare Express backend without modifying the desktop web app.
 
 ## Design System
 Material 3 Kashmir Heritage theme with light and dark modes:

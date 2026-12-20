@@ -1,4 +1,4 @@
-import * as FileSystem from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { csvCell, escapeHtml, formatINR } from './format';
@@ -8,18 +8,20 @@ export async function shareCsvFile(filename, headers, rows) {
   const headerLine = headers.map(csvCell).join(',');
   const bodyLines = rows.map((row) => row.map(csvCell).join(','));
   const csvContent = `\uFEFF${[headerLine, ...bodyLines].join('\r\n')}`;
-  const fileUri = `${FileSystem.cacheDirectory}${safeName}`;
+  const file = new File(Paths.cache, safeName);
 
-  await FileSystem.writeAsStringAsync(fileUri, csvContent, {
-    encoding: FileSystem.EncodingType.UTF8,
-  });
+  if (file.exists) {
+    file.delete();
+  }
+  file.create();
+  await file.write(csvContent);
 
   const canShare = await Sharing.isAvailableAsync();
   if (!canShare) {
     throw new Error('File sharing is not available on this device.');
   }
 
-  await Sharing.shareAsync(fileUri, {
+  await Sharing.shareAsync(file.uri, {
     mimeType: 'text/csv',
     dialogTitle: `Share ${safeName}`,
     UTI: 'public.comma-separated-values-text',

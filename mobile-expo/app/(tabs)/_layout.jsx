@@ -1,10 +1,12 @@
 import React from 'react';
 import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMobileCampus } from '../../src/context/MobileCampusContext';
 
 export default function TabsLayout() {
   const { authenticated, role, colors, unreadMessagesCount } = useMobileCampus();
+  const insets = useSafeAreaInsets();
 
   if (!authenticated) {
     return <Redirect href="/sign-in" />;
@@ -17,6 +19,7 @@ export default function TabsLayout() {
       : role === 'faculty' || role === 'finance'
         ? 'Desk'
         : 'Home';
+  const bottomInset = Math.max(insets.bottom, 10);
 
   return (
     <Tabs
@@ -27,9 +30,9 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
-          height: 68,
-          paddingTop: 6,
-          paddingBottom: 10,
+          height: 60 + bottomInset,
+          paddingTop: 8,
+          paddingBottom: bottomInset,
         },
         tabBarLabelStyle: {
           fontSize: 11,
