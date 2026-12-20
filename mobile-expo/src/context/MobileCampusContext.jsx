@@ -1,0 +1,524 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useColorScheme } from 'react-native';
+import { AI_CHAT_ENV_ENABLED, buildWsUrl } from '../config';
+import { apiRequest } from '../lib/api';
+import { getTodayIsoDate } from '../lib/format';
+import {
+  clearSessionToken,
+  readSchoolSlug,
+  readSessionToken,
+  readThemePref,
+  saveSchoolSlug,
+  saveSessionToken,
+  saveThemePref,
+} from '../lib/storage';
+import { getColors } from '../theme';
+
+const MobileCampusContext = createContext(null);
+
+export function MobileCampusProvider({ children }) {
+  const systemScheme = useColorScheme();
+  const [themePref, setThemePref] = useState('system');
+  const darkMode = themePref === 'system' ? systemScheme === 'dark' : themePref === 'dark';
+  const colors = getColors(darkMode);
+
+  const [booting, setBooting] = useState(true);
+  const [schools, setSchools] = useState([]);
+  const [selectedSchoolSlug, setSelectedSchoolSlug] = useState('');
+  const [token, setToken] = useState('');
+  const [currentUser, setCurrentUser] = useState(null);
+  const [snapshot, setSnapshot] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState('');
+  const [conversations, setConversations] = useState([]);
+  const [contacts, setContacts] = useState([]);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [aiChatEnabled, setAiChatEnabled] = useState(AI_CHAT_ENV_ENABLED);
+
+  const tokenRef = useRef('');
+  const toastTimerRef = useRef(null);
+  const wsRef = useRef(null);
+
+  const showToast = useCallback((message) => {
+    setToast(String(message || ''));
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(''), 3200);
+  }, []);
+
+  const loadSchools = useCallback(async () => {
+    const res = await apiRequest('/api/schools');
+    const list = Array.isArray(res?.schools) ? res.schools : [];
+    setSchools(list);
+    return list;
+  }, []);
+
+  const refreshWorkspace = useCallback(
+    async (activeToken = tokenRef.current) => {
+      if (!activeToken) return null;
+      setRefreshing(true);
+      try {
+        const snap = await apiRequest('/api/workspace', { token: activeToken });
+        setSnapshot(snap);
+        if (snap?.currentUser) setCurrentUser(snap.currentUser);
+        return snap;
+      } catch (err) {
+        if (err?.status === 401) {
+          tokenRef.current = '';
+          setToken('');
+          setCurrentUser(null);
+          setSnapshot(null);
+          await clearSessionToken();
+        } else {
+          showToast(err?.message || 'Unable to sync school workspace.');
+        }
+        return null;
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [showToast]
+  );
+
+  const refreshConversations = useCallback(async (activeToken = tokenRef.current) => {
+    if (!activeToken) return;
+    try {
+      const [convRes, contactRes] = await Promise.all([
+        apiRequest('/api/messages/conversations', { token: activeToken }),
+        apiRequest('/api/messages/contacts', { token: activeToken }),
+      ]);
+      setConversations(Array.isArray(convRes?.conversations) ? convRes.conversations : []);
+      setContacts(Array.isArray(contactRes?.contacts) ? contactRes.contacts : []);
+    } catch {
+      // keep existing conversations on transient error
+    }
+  }, []);
+
+  // Boot session from encrypted SecureStore + fetch school list & AI chat toggle
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [savedTheme, savedSlug, savedToken] = await Promise.all([
+          readThemePref(),
+          readSchoolSlug(),
+          readSessionToken(),
+        ]);
+        if (!active) return;
+        setThemePref(savedTheme || 'system');
+
+        const schoolList = await loadSchools().catch(() => []);
+        if (!active) return;
+        const resolvedSlug =
+          savedSlug && schoolList.some((s) => s.id === savedSlug)
+            ? savedSlug
+            : schoolList[0]?.id || 'chinar-valley-rajbagh';
+        setSelectedSchoolSlug(resolvedSlug);
+
+        if (AI_CHAT_ENV_ENABLED) {
+          apiRequest('/api/chat/status')
+            .then((data) => {
+              if (active && data && data.enabled === false) {
+                setAiChatEnabled(false);
+              }
+            })
+            .catch(() => {});
+        }
+
+        if (savedToken) {
+          try {
+            const me = await apiRequest('/api/me', { token: savedToken });
+            if (active && me?.authenticated && me?.user && me.user.role !== 'saas_admin') {
+              tokenRef.current = savedToken;
+              setToken(savedToken);
+              setCurrentUser(me.user);
+              await Promise.all([
+                refreshWorkspace(savedToken),
+                refreshConversations(savedToken),
+              ]);
+            } else {
+              await clearSessionToken();
+            }
+          } catch {
+            await clearSessionToken();
+          }
+        }
+      } finally {
+        if (active) setBooting(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [loadSchools, refreshConversations, refreshWorkspace]);
+
+  // Tenant-isolated WebSocket connection for real-time messaging
+  useEffect(() => {
+    if (!token || !currentUser?.id) {
+      setWsConnected(false);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    let reconnectTimer = null;
+
+    const connect = () => {
+      if (cancelled || !tokenRef.current) return;
+      try {
+        const socket = new WebSocket(buildWsUrl('/ws/messages'));
+        wsRef.current = socket;
+
+        socket.onopen = () => {
+          if (cancelled) {
+            socket.close();
+            return;
+          }
+          socket.send(JSON.stringify({ type: 'auth', token: tokenRef.current }));
+        };
+
+        socket.onmessage = (event) => {
+          try {
+            const payload = JSON.parse(event.data);
+            if (payload?.type === 'auth:ok') {
+              setWsConnected(true);
+            } else if (
+              payload?.type === 'message:created' ||
+              payload?.type === 'conversation:read'
+            ) {
+              refreshConversations(tokenRef.current);
+            }
+          } catch {
+            // ignore malformed socket frame
+          }
+        };
+
+        socket.onclose = () => {
+          setWsConnected(false);
+          if (!cancelled) {
+            reconnectTimer = setTimeout(connect, 5000);
+          }
+        };
+
+        socket.onerror = () => {
+          setWsConnected(false);
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+
+    connect();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [currentUser?.id, refreshConversations, token]);
+
+  const toggleDarkMode = useCallback(async () => {
+    const next = darkMode ? 'light' : 'dark';
+    setThemePref(next);
+    await saveThemePref(next);
+  }, [darkMode]);
+
+  const selectSchool = useCallback(async (slug) => {
+    setSelectedSchoolSlug(slug);
+    await saveSchoolSlug(slug);
+  }, []);
+
+  const login = useCallback(
+    async ({ schoolId, email, password }) => {
+      setBusy(true);
+      try {
+        const res = await apiRequest('/api/auth/login', {
+          method: 'POST',
+          body: { schoolId, email: email.trim().toLowerCase(), password },
+        });
+        if (!res?.token || res?.role === 'saas_admin') {
+          throw new Error('Use a school account (Admin, Teacher, Finance, Parent, or Student) on mobile.');
+        }
+        tokenRef.current = res.token;
+        setToken(res.token);
+        setCurrentUser(res.user);
+        setSelectedSchoolSlug(res.schoolId);
+        await Promise.all([
+          saveSessionToken(res.token),
+          saveSchoolSlug(res.schoolId),
+        ]);
+        await Promise.all([
+          refreshWorkspace(res.token),
+          refreshConversations(res.token),
+        ]);
+        return res;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshConversations, refreshWorkspace]
+  );
+
+  const logout = useCallback(async () => {
+    tokenRef.current = '';
+    setToken('');
+    setCurrentUser(null);
+    setSnapshot(null);
+    setConversations([]);
+    setContacts([]);
+    setWsConnected(false);
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    await clearSessionToken();
+  }, []);
+
+  const runMutation = useCallback(
+    async (fn, successMsg = '') => {
+      setBusy(true);
+      try {
+        const res = await fn();
+        if (res && res.snapshot) {
+          setSnapshot(res.snapshot);
+        } else if (res && (res.school || res.students)) {
+          setSnapshot(res);
+        }
+        if (successMsg) showToast(successMsg);
+        return res;
+      } catch (err) {
+        showToast(err?.message || 'Action failed. Please try again.');
+        throw err;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [showToast]
+  );
+
+  const role = currentUser?.role || '';
+  const activeSchool = snapshot?.school || schools.find((s) => s.id === selectedSchoolSlug) || null;
+  const unreadMessagesCount = conversations.reduce(
+    (sum, conv) => sum + (Number(conv?.unreadCount) || 0),
+    0
+  );
+
+  const value = {
+    booting,
+    authenticated: Boolean(token && currentUser),
+    token,
+    role,
+    currentUser: snapshot?.currentUser || currentUser,
+    activeSchool,
+    schools,
+    selectedSchoolSlug,
+    selectSchool,
+    darkMode,
+    colors,
+    toggleDarkMode,
+    refreshing,
+    busy,
+    toast,
+    showToast,
+    wsConnected,
+    aiChatEnabled,
+    todayIso: snapshot?.todayIso || getTodayIsoDate(),
+    students: snapshot?.students || [],
+    rollStudents: snapshot?.rollStudents || [],
+    rollSubmissions: snapshot?.rollSubmissions || {},
+    rollSubmittedAt: snapshot?.rollSubmittedAt || '',
+    invoices: snapshot?.invoices || [],
+    assignments: snapshot?.assignments || [],
+    leaveRequests: snapshot?.leaveRequests || [],
+    notices: snapshot?.notices || [],
+    careItems: snapshot?.careItems || [],
+    timetable: snapshot?.timetable || {},
+    settings: snapshot?.settings || {},
+    notifications: Array.isArray(snapshot?.notifications) ? snapshot.notifications : [],
+    conversations,
+    contacts,
+    unreadMessagesCount,
+    loadSchools,
+    login,
+    logout,
+    refreshWorkspace,
+    refreshConversations,
+    setRollStatus: (studentId, status, date, section) =>
+      runMutation(() =>
+        apiRequest(`/api/roll/${encodeURIComponent(studentId)}`, {
+          method: 'PATCH',
+          token: tokenRef.current,
+          body: { status, date, section },
+        })
+      ),
+    markAllPresent: (section, date) =>
+      runMutation(
+        () =>
+          apiRequest('/api/roll/mark-all-present', {
+            method: 'POST',
+            token: tokenRef.current,
+            body: { section, date },
+          }),
+        'Marked class scholars present.'
+      ),
+    submitRoll: (section, date) =>
+      runMutation(
+        () =>
+          apiRequest('/api/roll/submit', {
+            method: 'POST',
+            token: tokenRef.current,
+            body: { section, date },
+          }),
+        'Morning attendance roll submitted.'
+      ),
+    submitInvoiceUtr: (invoiceId, paymentRef) =>
+      runMutation(
+        () =>
+          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/submit-utr`, {
+            method: 'POST',
+            token: tokenRef.current,
+            body: { paymentRef },
+          }),
+        'UTR reference submitted for verification.'
+      ),
+    markInvoicePaid: (invoiceId, paymentMode = 'UPI') =>
+      runMutation(
+        () =>
+          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/pay`, {
+            method: 'POST',
+            token: tokenRef.current,
+            body: { paymentMode },
+          }),
+        'Payment recorded.'
+      ),
+    createBulkInvoices: (payload) =>
+      runMutation(
+        async () => {
+          const res = await apiRequest('/api/invoices/bulk', {
+            method: 'POST',
+            token: tokenRef.current,
+            body: payload,
+          });
+          showToast(
+            `Issued ${res?.createdCount || 0} challan(s)` +
+              (res?.skippedCount ? ` (${res.skippedCount} skipped)` : '')
+          );
+          return res;
+        }
+      ),
+    createLeaveRequest: (payload) =>
+      runMutation(
+        () =>
+          apiRequest('/api/leave-requests', {
+            method: 'POST',
+            token: tokenRef.current,
+            body: payload,
+          }),
+        'Leave / pickup request submitted.'
+      ),
+    decideLeaveRequest: (id, status, decisionNote = '') =>
+      runMutation(
+        () =>
+          apiRequest(`/api/leave-requests/${encodeURIComponent(id)}/decision`, {
+            method: 'PATCH',
+            token: tokenRef.current,
+            body: { status, decisionNote },
+          }),
+        `Leave request ${status.toLowerCase()}.`
+      ),
+    withdrawLeaveRequest: (id) =>
+      runMutation(
+        () =>
+          apiRequest(`/api/leave-requests/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            token: tokenRef.current,
+          }),
+        'Leave request withdrawn.'
+      ),
+    payLabFee: (studentId) =>
+      runMutation(
+        () =>
+          apiRequest('/api/parent/pay-lab-fee', {
+            method: 'POST',
+            token: tokenRef.current,
+            body: studentId ? { studentId } : {},
+          }),
+        'Lab & excursion fee paid.'
+      ),
+    signExcursionSlip: (studentId) =>
+      runMutation(
+        () =>
+          apiRequest('/api/parent/sign-slip', {
+            method: 'POST',
+            token: tokenRef.current,
+            body: studentId ? { studentId } : {},
+          }),
+        'Excursion permission slip signed.'
+      ),
+    fetchThread: (conversationId) =>
+      apiRequest(`/api/messages/conversations/${encodeURIComponent(conversationId)}`, {
+        token: tokenRef.current,
+      }),
+    sendMessage: async (conversationId, body) => {
+      const res = await apiRequest(
+        `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
+        {
+          method: 'POST',
+          token: tokenRef.current,
+          body: { body, clientMsgId: `m-${Date.now()}` },
+        }
+      );
+      await refreshConversations(tokenRef.current);
+      return res;
+    },
+    startConversation: async (recipientIds, title = '') => {
+      const res = await apiRequest('/api/messages/conversations', {
+        method: 'POST',
+        token: tokenRef.current,
+        body: { recipientIds, title, type: 'direct' },
+      });
+      await refreshConversations(tokenRef.current);
+      return res;
+    },
+    markThreadRead: async (conversationId) => {
+      await apiRequest(`/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, {
+        method: 'POST',
+        token: tokenRef.current,
+      }).catch(() => {});
+      await refreshConversations(tokenRef.current);
+    },
+    askHelpAssistant: (message, history = [], currentView = 'overview') =>
+      apiRequest('/api/chat', {
+        method: 'POST',
+        token: tokenRef.current,
+        body: {
+          message,
+          messages: history,
+          userRole: role,
+          currentView,
+        },
+      }),
+  };
+
+  return (
+    <MobileCampusContext.Provider value={value}>
+      {children}
+    </MobileCampusContext.Provider>
+  );
+}
+
+export function useMobileCampus() {
+  const ctx = useContext(MobileCampusContext);
+  if (!ctx) {
+    throw new Error('useMobileCampus must be used inside MobileCampusProvider');
+  }
+  return ctx;
+}

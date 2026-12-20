@@ -1,0 +1,104 @@
+import React from 'react';
+import { Redirect, Tabs } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useMobileCampus } from '../../src/context/MobileCampusContext';
+
+export default function TabsLayout() {
+  const { authenticated, role, colors, unreadMessagesCount } = useMobileCampus();
+
+  if (!authenticated) {
+    return <Redirect href="/sign-in" />;
+  }
+
+  const isStaffRollRole = role === 'admin' || role === 'faculty';
+  const homeLabel =
+    role === 'parent' || role === 'student'
+      ? 'Portal'
+      : role === 'faculty' || role === 'finance'
+        ? 'Desk'
+        : 'Home';
+
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textMuted,
+        tabBarStyle: {
+          backgroundColor: colors.tabBar,
+          borderTopColor: colors.border,
+          height: 68,
+          paddingTop: 6,
+          paddingBottom: 10,
+        },
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '600',
+        },
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: homeLabel,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="roll"
+        options={{
+          title: isStaffRollRole ? 'Roll' : 'Leave',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={
+                isStaffRollRole
+                  ? focused
+                    ? 'checkbox'
+                    : 'checkbox-outline'
+                  : focused
+                    ? 'document-text'
+                    : 'document-text-outline'
+              }
+              size={size}
+              color={color}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="fees"
+        options={{
+          title: 'Fees',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'wallet' : 'wallet-outline'} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="schedule"
+        options={{
+          title: 'Schedule',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'calendar' : 'calendar-outline'} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="more"
+        options={{
+          title: 'More',
+          tabBarBadge: unreadMessagesCount > 0 ? Math.min(unreadMessagesCount, 9) : undefined,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'chatbubbles' : 'chatbubbles-outline'}
+              size={size}
+              color={color}
+            />
+          ),
+        }}
+      />
+    </Tabs>
+  );
+}

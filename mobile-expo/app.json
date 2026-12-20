@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "CampusCare",
+    "slug": "campuscare-school",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "campuscare",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.campuscare.school",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "backgroundColor": "#143C33"
+      },
+      "permissions": [
+        "INTERNET"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.campuscare.school",
+      "supportsTablet": true
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
