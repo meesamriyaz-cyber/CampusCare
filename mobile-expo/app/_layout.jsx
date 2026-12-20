@@ -2,11 +2,12 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MobileCampusProvider, useMobileCampus } from '../src/context/MobileCampusContext';
 
 function RootNavigator() {
   const { darkMode, colors, toast } = useMobileCampus();
+  const insets = useSafeAreaInsets();
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -23,7 +24,7 @@ function RootNavigator() {
           pointerEvents="none"
           style={[
             styles.toast,
-            { backgroundColor: colors.primary },
+            { backgroundColor: colors.primary, bottom: 78 + Math.max(insets.bottom, 10) },
           ]}
         >
           <Text style={styles.toastText}>{toast}</Text>
