@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import express from 'express';
 
-const MODEL_NAME = 'gemini-2.5-flash';
+const MODEL_NAME = (process.env.GEMINI_MODEL || '').trim() || 'gemini-helium';
 const MAX_MESSAGES = 12;
 const MAX_MESSAGE_LENGTH = 1000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -167,6 +167,11 @@ export function createAiChatRouter() {
       if (status === 429) {
         return res.status(429).json({
           error: 'The chat service is temporarily busy. Please try again in a moment.',
+        });
+      }
+      if (status === 404) {
+        return res.status(502).json({
+          error: `Configured chat model "${MODEL_NAME}" is unavailable. Please contact the administrator.`,
         });
       }
       if (status === 400 || status === 403) {
