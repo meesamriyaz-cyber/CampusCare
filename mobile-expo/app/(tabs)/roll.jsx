@@ -24,7 +24,8 @@ import {
 import { getInitials } from '../../src/lib/format';
 import { shareCsvFile } from '../../src/lib/exports';
 
-const LEAVE_CATEGORIES = ['Sick Leave', 'Early Pickup', 'Family Leave', 'Duty Leave'];
+const VIEWER_LEAVE_CATEGORIES = ['Sick Leave', 'Early Pickup', 'Family Leave'];
+const STAFF_LEAVE_CATEGORIES = ['Duty Leave', 'Sick Leave', 'Family Leave'];
 
 function leaveTone(status) {
   const s = String(status || '').toLowerCase();
@@ -58,21 +59,23 @@ export default function RollOrLeaveScreen() {
 
   const allowedSections = useMemo(() => {
     if (role === 'faculty') {
-      const assigned = Array.isArray(currentUser?.assignedSections)
+      return Array.isArray(currentUser?.assignedSections)
         ? currentUser.assignedSections.filter((sec) => sec === '10b' || sec === '11a')
         : [];
-      return assigned.length > 0 ? assigned : ['10b'];
     }
     return ['10b', '11a'];
   }, [currentUser?.assignedSections, role]);
 
-  const [selectedSection, setSelectedSection] = useState(allowedSections[0] || '10b');
+  const [selectedSection, setSelectedSection] = useState(allowedSections[0] || '');
   const activeSection = allowedSections.includes(selectedSection)
     ? selectedSection
-    : allowedSections[0] || '10b';
+    : allowedSections[0] || '';
 
   const sectionStudents = useMemo(
-    () => rollStudents.filter((r) => !r.section || r.section === activeSection),
+    () =>
+      activeSection
+        ? rollStudents.filter((r) => !r.section || r.section === activeSection)
+        : [],
     [activeSection, rollStudents]
   );
 
@@ -94,6 +97,8 @@ export default function RollOrLeaveScreen() {
   const sectionMeta = rollSubmissions?.[activeSection] || {};
 
   // Leave request form state (for non-roll roles)
+  const leaveCategories =
+    role === 'parent' || role === 'student' ? VIEWER_LEAVE_CATEGORIES : STAFF_LEAVE_CATEGORIES;
   const [selectedChildId, setSelectedChildId] = useState(students[0]?.id || '');
   const [category, setCategory] = useState(
     role === 'parent' || role === 'student' ? 'Early Pickup' : 'Duty Leave'
@@ -142,6 +147,31 @@ export default function RollOrLeaveScreen() {
   };
 
   if (isStaffRollRole) {
+    if (allowedSections.length === 0) {
+      return (
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
+          <View style={[styles.header, { borderBottomColor: colors.border }]}>
+            <View>
+              <Text style={[styles.headerTitle, { color: colors.text }]}>Morning Roll</Text>
+              <Text style={[styles.headerSub, { color: colors.textMuted }]}>
+                {todayIso} · Homeroom attendance
+              </Text>
+            </View>
+          </View>
+          <View style={{ padding: 16 }}>
+            <Card colors={colors}>
+              <EmptyState
+                icon="people-outline"
+                title="No class sections assigned"
+                subtitle="Ask School Admin to assign your homeroom section."
+                colors={colors}
+              />
+            </Card>
+          </View>
+        </SafeAreaView>
+      );
+    }
+
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
@@ -391,7 +421,7 @@ export default function RollOrLeaveScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8 }}
             >
-              {LEAVE_CATEGORIES.map((cat) => {
+              {leaveCategories.map((cat) => {
                 const active = category === cat;
                 return (
                   <Pressable

@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Redirect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useMobileCampus } from '../../src/context/MobileCampusContext';
 import {
@@ -49,6 +50,8 @@ export default function FeesScreen() {
     createBulkInvoices,
   } = useMobileCampus();
 
+  const canViewFees =
+    role === 'admin' || role === 'finance' || role === 'parent' || role === 'student';
   const isStaffFinance = role === 'admin' || role === 'finance';
   const isViewer = role === 'parent' || role === 'student';
 
@@ -147,6 +150,10 @@ export default function FeesScreen() {
       // handled in context
     }
   };
+
+  if (!canViewFees) {
+    return <Redirect href="/(tabs)" />;
+  }
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>

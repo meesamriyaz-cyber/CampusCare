@@ -34,11 +34,13 @@ export function MobileCampusProvider({ children }) {
   const [conversations, setConversations] = useState([]);
   const [contacts, setContacts] = useState([]);
   const [wsConnected, setWsConnected] = useState(false);
+  const [lastWsEvent, setLastWsEvent] = useState(null);
   const [aiChatEnabled, setAiChatEnabled] = useState(AI_CHAT_ENV_ENABLED);
 
   const tokenRef = useRef('');
   const toastTimerRef = useRef(null);
   const wsRef = useRef(null);
+  const wsSeqRef = useRef(0);
 
   const showToast = useCallback((message) => {
     setToast(String(message || ''));
@@ -132,6 +134,10 @@ export function MobileCampusProvider({ children }) {
               tokenRef.current = savedToken;
               setToken(savedToken);
               setCurrentUser(me.user);
+              if (me.user.schoolId) {
+                setSelectedSchoolSlug(me.user.schoolId);
+                await saveSchoolSlug(me.user.schoolId);
+              }
               await Promise.all([
                 refreshWorkspace(savedToken),
                 refreshConversations(savedToken),
@@ -191,6 +197,8 @@ export function MobileCampusProvider({ children }) {
               payload?.type === 'message:created' ||
               payload?.type === 'conversation:read'
             ) {
+              wsSeqRef.current += 1;
+              setLastWsEvent({ ...payload, seq: wsSeqRef.current });
               refreshConversations(tokenRef.current);
             }
           } catch {
@@ -247,6 +255,15 @@ export function MobileCampusProvider({ children }) {
         if (!res?.token || res?.role === 'saas_admin') {
           throw new Error('Use a school account (Admin, Teacher, Finance, Parent, or Student) on mobile.');
         }
+        if (wsRef.current) {
+          wsRef.current.close();
+          wsRef.current = null;
+        }
+        setSnapshot(null);
+        setConversations([]);
+        setContacts([]);
+        setWsConnected(false);
+        setLastWsEvent(null);
         tokenRef.current = res.token;
         setToken(res.token);
         setCurrentUser(res.user);
@@ -275,6 +292,7 @@ export function MobileCampusProvider({ children }) {
     setConversations([]);
     setContacts([]);
     setWsConnected(false);
+    setLastWsEvent(null);
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
@@ -305,7 +323,8 @@ export function MobileCampusProvider({ children }) {
   );
 
   const role = currentUser?.role || '';
-  const activeSchool = snapshot?.school || schools.find((s) => s.id === selectedSchoolSlug) || null;
+  const activeSchoolId = currentUser?.schoolId || selectedSchoolSlug;
+  const activeSchool = snapshot?.school || schools.find((s) => s.id === activeSchoolId) || null;
   const unreadMessagesCount = conversations.reduce(
     (sum, conv) => sum + (Number(conv?.unreadCount) || 0),
     0
@@ -329,9 +348,15 @@ export function MobileCampusProvider({ children }) {
     toast,
     showToast,
     wsConnected,
+    lastWsEvent,
     aiChatEnabled,
     todayIso: snapshot?.todayIso || getTodayIsoDate(),
     students: snapshot?.students || [],
+    schoolUsers: snapshot?.schoolUsers || [],
+    staffDirectory: snapshot?.staffDirectory || [],
+    triageItems: snapshot?.triageItems || [],
+    gradebook: snapshot?.gradebook || { '10b': [], '11a': [] },
+    publishedSections: snapshot?.publishedSections || { '10b': false, '11a': false },
     rollStudents: snapshot?.rollStudents || [],
     rollSubmissions: snapshot?.rollSubmissions || {},
     rollSubmittedAt: snapshot?.rollSubmittedAt || '',
@@ -462,6 +487,35 @@ export function MobileCampusProvider({ children }) {
             body: studentId ? { studentId } : {},
           }),
         'Excursion permission slip signed.'
+      ),
+    updateGradebookField: (section, studentId, field, value) =>
+      runMutation(
+        () =>
+          apiRequest(`/api/gradebook/${encodeURIComponent(section)}/${encodeURIComponent(studentId)}`, {
+            method: 'PATCH',
+            token: tokenRef.current,
+            body: { field, value },
+          }),
+        'Gradebook updated.'
+      ),
+    publishGradebookSection: (section) =>
+      runMutation(
+        () =>
+          apiRequest(`/api/gradebook/${encodeURIComponent(section)}/publish`, {
+            method: 'POST',
+            token: tokenRef.current,
+          }),
+        `Section ${section.toUpperCase()} report cards published.`
+      ),
+    submitAssignment: (assignmentId, text) =>
+      runMutation(
+        () =>
+          apiRequest(`/api/assignments/${encodeURIComponent(assignmentId)}/submit`, {
+            method: 'POST',
+            token: tokenRef.current,
+            body: { text },
+          }),
+        'Assignment submitted.'
       ),
     fetchThread: (conversationId) =>
       apiRequest(`/api/messages/conversations/${encodeURIComponent(conversationId)}`, {

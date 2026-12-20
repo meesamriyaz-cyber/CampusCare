@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useMobileCampus } from '../../src/context/MobileCampusContext';
 import {
@@ -32,6 +33,7 @@ function toneForStatus(status) {
 }
 
 export default function MoreScreen() {
+  const params = useLocalSearchParams();
   const {
     role,
     currentUser,
@@ -42,6 +44,7 @@ export default function MoreScreen() {
     busy,
     showToast,
     wsConnected,
+    lastWsEvent,
     aiChatEnabled,
     careItems,
     leaveRequests,
@@ -86,7 +89,76 @@ export default function MoreScreen() {
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState('');
 
-  const canDecideLeave = role === 'admin' || role === 'school_admin' || role === 'faculty';
+  const allowedSections = useMemo(
+    () =>
+      role === 'faculty' && Array.isArray(currentUser?.assignedSections)
+        ? currentUser.assignedSections.filter((s) => s === '10b' || s === '11a')
+        : [],
+    [currentUser?.assignedSections, role]
+  );
+
+  // Apply deep-link ?tab=messages|care|leave|help
+  useEffect(() => {
+    const target = String(params?.tab || '').toLowerCase();
+    if (target && sections.some((s) => s.key === target)) {
+      setActiveTab(target);
+      if (target !== 'messages') {
+        setActiveConversation(null);
+        setThreadMessages([]);
+      }
+    }
+  }, [params?.tab, sections]);
+
+  // Live-append incoming WebSocket messages into the currently open thread
+  useEffect(() => {
+    if (
+      !lastWsEvent ||
+      lastWsEvent.type !== 'message:created' ||
+      !activeConversation?.id ||
+      lastWsEvent.conversationId !== activeConversation.id ||
+      !lastWsEvent.message
+    ) {
+      return;
+    }
+    const incoming = lastWsEvent.message;
+    setThreadMessages((prev) => {
+      const exists = prev.some(
+        (m) =>
+          (incoming.id && m.id === incoming.id) ||
+          (incoming.clientMsgId && m.clientMsgId === incoming.clientMsgId)
+      );
+      return exists ? prev : [...prev, incoming];
+    });
+    if (incoming.senderId !== currentUser?.id) {
+      markThreadRead(activeConversation.id);
+    }
+  }, [activeConversation?.id, currentUser?.id, lastWsEvent, markThreadRead]);
+
+  const canDecideLeaveItem = (lv) => {
+    if (!lv || String(lv.status || '').toLowerCase() !== 'pending') return false;
+    if (lv.applicantId && lv.applicantId === currentUser?.id) return false;
+    if (role === 'admin' || role === 'school_admin') return true;
+    if (role === 'faculty') {
+      return lv.type === 'student' && Boolean(lv.section && allowedSections.includes(lv.section));
+    }
+    return false;
+  };
+
+  const quickLinks = useMemo(() => {
+    if (role === 'admin') {
+      return [
+        { label: 'Schedule', icon: 'calendar-outline', route: '/(tabs)/schedule' },
+        { label: 'Gradebook', icon: 'school-outline', route: '/(tabs)/grades' },
+      ];
+    }
+    if (role === 'faculty') {
+      return [{ label: 'My Students', icon: 'people-outline', route: '/(tabs)/students' }];
+    }
+    if (role === 'parent' || role === 'student') {
+      return [{ label: 'Request Leave', icon: 'document-text-outline', route: '/(tabs)/roll' }];
+    }
+    return [];
+  }, [role]);
 
   const openThread = async (conv) => {
     setActiveConversation(conv);
@@ -111,7 +183,10 @@ export default function MoreScreen() {
     try {
       const res = await sendMessage(activeConversation.id, body);
       if (res?.message) {
-        setThreadMessages((prev) => [...prev, res.message]);
+        setThreadMessages((prev) => {
+          const exists = prev.some((m) => res.message.id && m.id === res.message.id);
+          return exists ? prev : [...prev, res.message];
+        });
       } else {
         const refreshed = await fetchThread(activeConversation.id);
         setThreadMessages(Array.isArray(refreshed?.messages) ? refreshed.messages : []);
@@ -320,7 +395,7 @@ export default function MoreScreen() {
         <View style={{ flex: 1 }}>
           <Text style={[styles.headerTitle, { color: colors.text }]}>Inbox &amp; More</Text>
           <Text style={[styles.headerSub, { color: colors.textMuted }]}>
-            Messages, care log, leave &amp; settings
+            Messages, care log, leave &amp; tools
           </Text>
         </View>
         {activeTab === 'messages' ? (
@@ -377,6 +452,22 @@ export default function MoreScreen() {
             />
           }
         >
+          {quickLinks.length > 0 ? (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {quickLinks.map((ql) => (
+                <ActionButton
+                  key={ql.route}
+                  label={ql.label}
+                  icon={ql.icon}
+                  variant="outline"
+                  colors={colors}
+                  style={{ flex: 1, minHeight: 42 }}
+                  onPress={() => router.push(ql.route)}
+                />
+              ))}
+            </View>
+          ) : null}
+
           {/* Messages Tab */}
           {activeTab === 'messages' ? (
             <>
@@ -453,10 +544,16 @@ export default function MoreScreen() {
                           </Text>
                         </View>
                         <View style={{ flex: 1, gap: 2 }}>
-                          <Text style={[styles.itemTitle, { color: colors.text }]} numberOfLines={1}>
+                          <Text
+                            style={[styles.itemTitle, { color: colors.text }]}
+                            numberOfLines={1}
+                          >
                             {conv.title}
                           </Text>
-                          <Text style={[styles.metaText, { color: colors.textMuted }]} numberOfLines={1}>
+                          <Text
+                            style={[styles.metaText, { color: colors.textMuted }]}
+                            numberOfLines={1}
+                          >
                             {conv.lastMessageText || 'No messages yet'}
                           </Text>
                         </View>
@@ -528,6 +625,7 @@ export default function MoreScreen() {
                 const canWithdraw =
                   isPending &&
                   (lv.applicantId === currentUser?.id || role === 'parent' || role === 'student');
+                const canDecide = canDecideLeaveItem(lv);
                 return (
                   <Card key={lv.id} colors={colors}>
                     <View style={styles.between}>
@@ -551,7 +649,7 @@ export default function MoreScreen() {
                         Note: {lv.decisionNote}
                       </Text>
                     ) : null}
-                    {canDecideLeave && isPending ? (
+                    {canDecide ? (
                       <View style={{ flexDirection: 'row', gap: 8 }}>
                         <ActionButton
                           label="Approve"
@@ -606,8 +704,10 @@ export default function MoreScreen() {
 
               <View style={{ gap: 8, marginVertical: 4 }}>
                 {chatHistory.length === 0 ? (
-                  <Text style={[styles.metaText, { color: colors.textMuted, fontStyle: 'italic' }]}>
-                    Try: &quot;Where do I submit a UPI UTR reference?&quot;
+                  <Text
+                    style={[styles.metaText, { color: colors.textMuted, fontStyle: 'italic' }]}
+                  >
+                    Try: &quot;Where do I view report cards or submit a UTR reference?&quot;
                   </Text>
                 ) : (
                   chatHistory.map((m, i) => (
@@ -637,7 +737,11 @@ export default function MoreScreen() {
                   ))
                 )}
                 {chatLoading ? (
-                  <ActivityIndicator size="small" color={colors.primary} style={{ alignSelf: 'flex-start' }} />
+                  <ActivityIndicator
+                    size="small"
+                    color={colors.primary}
+                    style={{ alignSelf: 'flex-start' }}
+                  />
                 ) : null}
               </View>
 
@@ -660,7 +764,10 @@ export default function MoreScreen() {
                 <Pressable
                   onPress={handleAskHelp}
                   disabled={chatLoading}
-                  style={[styles.sendBtn, { backgroundColor: colors.primary, opacity: chatLoading ? 0.6 : 1 }]}
+                  style={[
+                    styles.sendBtn,
+                    { backgroundColor: colors.primary, opacity: chatLoading ? 0.6 : 1 },
+                  ]}
                   accessibilityLabel="Send help question"
                 >
                   <Ionicons name="send" size={18} color="#FFFFFF" />
