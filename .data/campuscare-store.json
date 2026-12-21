@@ -42,9 +42,9 @@
         "rollCutoff": "830",
         "termDates": "Oct 14 – Dec 20, 2026",
         "gradingScale": "cbse10",
-        "autoNudgeRolls": true,
-        "busDelayAlerts": true,
-        "digitalGatePass": true
+        "autoNudgeRolls": false,
+        "busDelayAlerts": false,
+        "digitalGatePass": false
       },
       "branding": {
         "primaryColor": "#143C33",
@@ -72,7 +72,19 @@
       },
       "parentLabFeePaid": false,
       "parentSlipSigned": false,
-      "adminPasscodeHash": ""
+      "adminPasscodeHash": "",
+      "modules": {
+        "paymentsEnabled": true,
+        "accountingEnabled": true
+      },
+      "gstProfile": {
+        "gstin": "",
+        "stateCode": "01",
+        "registrationType": "exempt_plus_taxable",
+        "fiscalYearStart": "04",
+        "defaultEduSac": "9992",
+        "tuitionExempt": true
+      }
     },
     {
       "id": "dal-view-nishat",

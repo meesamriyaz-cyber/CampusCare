@@ -1712,6 +1712,8 @@ export function CampusProvider({ children }) {
         signParentSlip: (studentId) => signParentSlipMutation.mutate(studentId),
         toggleDarkMode: () => setDarkMode((d) => !d),
         resetDemoData: () => resetDemoMutation.mutate(),
+        apiRequest,
+        syncSnapshotCaches,
       }}
     >
       {children}

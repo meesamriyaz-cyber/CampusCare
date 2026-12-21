@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { useColorScheme } from 'react-native';
 import { AI_CHAT_ENV_ENABLED, buildWsUrl } from '../config';
 import { apiRequest } from '../lib/api';
+import { startMobileRazorpayPayment } from '../lib/payments';
 import { getTodayIsoDate } from '../lib/format';
 import {
   clearSessionToken,
@@ -607,6 +608,20 @@ export function MobileCampusProvider({ children }) {
           currentView,
         },
       }),
+    payInvoiceOnline: async (invoiceId) => {
+      const result = await startMobileRazorpayPayment(invoiceId, tokenRef.current);
+      if (result?.snapshot) {
+        setSnapshot(result.snapshot);
+      } else {
+        await refreshWorkspace(tokenRef.current);
+      }
+      if (result?.status === 'paid') {
+        showToast('Online payment verified! Receipt generated.');
+      } else {
+        showToast('Returned from payment page. Tap refresh if you completed payment.');
+      }
+      return result;
+    },
   };
 
   return (

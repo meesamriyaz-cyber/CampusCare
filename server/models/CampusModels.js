@@ -95,6 +95,18 @@ const SchoolSchema = new Schema(
     },
     timetable: { type: Schema.Types.Mixed, default: null },
     settings: { type: SchoolSettingsSchema, default: () => ({}) },
+    modules: {
+      paymentsEnabled: { type: Boolean, default: true },
+      accountingEnabled: { type: Boolean, default: true },
+    },
+    gstProfile: {
+      gstin: { type: String, default: '' },
+      stateCode: { type: String, default: '01' },
+      registrationType: { type: String, default: 'exempt_plus_taxable' },
+      fiscalYearStart: { type: String, default: '04' },
+      defaultEduSac: { type: String, default: '9992' },
+      tuitionExempt: { type: Boolean, default: true },
+    },
     branding: { type: SchoolBrandingSchema, default: () => ({}) },
     billing: { type: SchoolBillingSchema, default: () => ({}) },
     rolePasscodes: { type: RolePasscodesSchema, default: () => ({}) },
@@ -267,6 +279,9 @@ const FeeInvoiceSchema = new Schema(
     receiptNo: { type: String, default: '' },
     rejectionReason: { type: String, default: '' },
     reminded: { type: Boolean, default: false },
+    hsnSac: { type: String, default: '9992' },
+    gstRate: { type: Number, default: 0 },
+    taxExempt: { type: Boolean, default: true },
   },
   { timestamps: true }
 );

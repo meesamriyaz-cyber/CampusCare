@@ -1038,6 +1038,9 @@ router.post(
       status: req.body?.status,
       paymentMode: req.body?.paymentMode,
       paymentRef: req.body?.paymentRef,
+      hsnSac: req.body?.hsnSac,
+      gstRate: req.body?.gstRate,
+      taxExempt: req.body?.taxExempt,
     });
     res.status(201).json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })

@@ -14,6 +14,7 @@ import { StudentsView } from './components/StudentsView';
 import { TimetableView } from './components/TimetableView';
 import { CampusProvider, useCampus } from './context/CampusContext';
 import { SupportChatWidget } from './modules/ai-chat'; // [AI_CHAT_MODULE]
+import { AccountingSuiteView } from './modules/accounting'; // [ACCOUNTING_MODULE]
 
 function WorkspaceRouter() {
   const { view, role, realm, authenticated, toast } = useCampus();
@@ -32,6 +33,8 @@ function WorkspaceRouter() {
         return <TimetableView />;
       case 'fees':
         return <FeesView />;
+      case 'accounting': // [ACCOUNTING_MODULE]
+        return <AccountingSuiteView />;
       case 'care':
         return <CareDeskView />;
       case 'messages':

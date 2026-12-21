@@ -59,7 +59,12 @@ export function AppShell({ children }) {
   const profileEmail = currentUser?.email || fallbackProfile.email;
   const profileLabel = fallbackProfile.label;
   const profileInitials = getInitials(profileName, fallbackProfile.initials);
-  const navItems = NAV_ITEMS_BY_ROLE[role] || NAV_ITEMS_BY_ROLE.student;
+  const accountingModuleActive =
+    String(import.meta.env.VITE_ENABLE_ACCOUNTING ?? 'true').toLowerCase() !== 'false' &&
+    activeSchool?.modules?.accountingEnabled !== false;
+  const navItems = (NAV_ITEMS_BY_ROLE[role] || NAV_ITEMS_BY_ROLE.student).filter(
+    (item) => item.id !== 'accounting' || accountingModuleActive // [ACCOUNTING_MODULE]
+  );
   const openTriageCount = triageItems.filter((t) => !t.nudged).length;
   const scopedNotifications = Array.isArray(notifications) ? notifications : [];
   const notifCount = scopedNotifications.length;

@@ -8,6 +8,8 @@ import { initDatabase } from './server/db.js';
 import apiRouter from './server/routes/api.js';
 import { attachMessagingWebSocket } from './server/wsHub.js';
 import { mountAiChat } from './server/modules/ai-chat/index.js'; // [AI_CHAT_MODULE]
+import { mountPayments, mountPaymentsRawWebhook } from './server/modules/payments/index.js'; // [PAYMENTS_MODULE]
+import { mountAccounting } from './server/modules/accounting/index.js'; // [ACCOUNTING_MODULE]
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,6 +22,7 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  mountPaymentsRawWebhook(app); // [PAYMENTS_MODULE] must run before express.json()
   app.use(express.json({ limit: '1mb' }));
 
   const allowedOrigins = (process.env.FRONTEND_URL || '')
@@ -49,6 +52,8 @@ async function startServer() {
   });
 
   mountAiChat(app); // [AI_CHAT_MODULE]
+  mountPayments(app); // [PAYMENTS_MODULE]
+  mountAccounting(app); // [ACCOUNTING_MODULE]
   app.use('/api', apiRouter);
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
