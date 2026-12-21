@@ -704,6 +704,10 @@ function formatSchoolPublicSummary(schoolDoc, envPasscode) {
     grades: schoolDoc.grades,
     status: schoolDoc.billing?.status || schoolDoc.status || 'Active',
     branding: sanitizeBranding(schoolDoc.branding, {}),
+    modules: {
+      paymentsEnabled: schoolDoc.modules?.paymentsEnabled !== false,
+      accountingEnabled: schoolDoc.modules?.accountingEnabled !== false,
+    },
     protectedRoles,
     adminProtected: protectedRoles.admin,
     needsAdminClaim: !protectedRoles.admin,
@@ -1527,6 +1531,18 @@ function scopeSnapshotForAuth({
     rollClassSize: cleanSchool.rollClassSize,
     branding: publicBranding,
     settings: cleanSchool.settings || DEFAULT_SETTINGS,
+    modules: {
+      paymentsEnabled: cleanSchool.modules?.paymentsEnabled !== false,
+      accountingEnabled: cleanSchool.modules?.accountingEnabled !== false,
+    },
+    gstProfile: {
+      gstin: cleanSchool.gstProfile?.gstin || '',
+      stateCode: cleanSchool.gstProfile?.stateCode || '01',
+      registrationType: cleanSchool.gstProfile?.registrationType || 'exempt_plus_taxable',
+      fiscalYearStart: cleanSchool.gstProfile?.fiscalYearStart || '04',
+      defaultEduSac: cleanSchool.gstProfile?.defaultEduSac || '9992',
+      tuitionExempt: cleanSchool.gstProfile?.tuitionExempt !== false,
+    },
   };
 
   // STRICT ISOLATION: Individual Student & Parent see ONLY their linked student record(s)
@@ -2929,6 +2945,9 @@ export async function createInvoiceInDb(schoolId, input) {
     paymentRef: cleanString(input.paymentRef, 60),
     receiptNo,
     reminded: false,
+    hsnSac: cleanString(input.hsnSac, 10) || '9992',
+    gstRate: Number.isFinite(Number(input.gstRate)) ? Math.max(0, Number(input.gstRate)) : 0,
+    taxExempt: input.taxExempt !== false && Number(input.gstRate || 0) === 0,
   };
 
   if (dbMode === 'mongodb') {
@@ -3091,42 +3110,36 @@ export async function remindAllInvoicesInDb(schoolId) {
   return getWorkspaceSnapshot(safeSchoolId);
 }
 
-export async function markInvoicePaidInDb(schoolId, id, paymentMode = 'UPI') {
+export async function markInvoicePaidInDb(schoolId, id, paymentMode = 'UPI', paymentRef = '') {
   const safeSchoolId = cleanString(schoolId, 60);
   const safeId = cleanString(id, 40);
   const school = await getSchoolRecord(safeSchoolId);
-  const allowedModes = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
+  const allowedModes = ['UPI', 'Cash', 'Bank Transfer', 'Cheque', 'Razorpay'];
   const safeMode = allowedModes.includes(paymentMode) ? paymentMode : 'UPI';
+  const safeRef = cleanString(paymentRef, 80);
   const existing = await getInvoiceByIdInDb(safeSchoolId, safeId);
   const suffix = String(existing?.invoiceCode || safeId).replace(/[^0-9]/g, '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
   const receiptNo = existing?.receiptNo || `RCP-${(school?.code || 'SC').toUpperCase()}-${suffix}`;
 
   const paidDateLabel = getServerShortDateLabel();
+  const patchFields = {
+    status: 'Paid',
+    paidDate: paidDateLabel,
+    paymentMode: safeMode,
+    receiptNo,
+    reminded: false,
+    ...(safeRef ? { paymentRef: safeRef } : {}),
+  };
   if (dbMode === 'mongodb') {
     await FeeInvoiceModel.updateOne(
       { schoolId: safeSchoolId, id: safeId },
-      {
-        $set: {
-          status: 'Paid',
-          paidDate: paidDateLabel,
-          paymentMode: safeMode,
-          receiptNo,
-          reminded: false,
-        },
-      }
+      { $set: patchFields }
     );
     return getWorkspaceSnapshot(safeSchoolId);
   }
   localState.invoices = localState.invoices.map((inv) =>
     inv.schoolId === safeSchoolId && inv.id === safeId
-      ? {
-          ...inv,
-          status: 'Paid',
-          paidDate: paidDateLabel,
-          paymentMode: safeMode,
-          receiptNo,
-          reminded: false,
-        }
+      ? { ...inv, ...patchFields }
       : inv
   );
   persistLocalStore();
@@ -3526,6 +3539,42 @@ export async function updateSettingsInDb(schoolId, next) {
   const nextBoard = cleanString(next.board, 30) || school.board;
   const nextGrades = cleanString(next.grades, 40) || school.grades;
 
+  const nextModules = {
+    paymentsEnabled:
+      typeof next.modules?.paymentsEnabled === 'boolean'
+        ? next.modules.paymentsEnabled
+        : school.modules?.paymentsEnabled !== false,
+    accountingEnabled:
+      typeof next.modules?.accountingEnabled === 'boolean'
+        ? next.modules.accountingEnabled
+        : school.modules?.accountingEnabled !== false,
+  };
+
+  const nextGstProfile = {
+    gstin:
+      next.gstProfile && typeof next.gstProfile.gstin === 'string'
+        ? cleanString(next.gstProfile.gstin.toUpperCase(), 15)
+        : school.gstProfile?.gstin || '',
+    stateCode:
+      next.gstProfile && typeof next.gstProfile.stateCode === 'string'
+        ? cleanString(next.gstProfile.stateCode, 2) || '01'
+        : school.gstProfile?.stateCode || '01',
+    registrationType:
+      next.gstProfile &&
+      ['exempt_only', 'exempt_plus_taxable', 'regular'].includes(next.gstProfile.registrationType)
+        ? next.gstProfile.registrationType
+        : school.gstProfile?.registrationType || 'exempt_plus_taxable',
+    fiscalYearStart: school.gstProfile?.fiscalYearStart || '04',
+    defaultEduSac:
+      next.gstProfile && typeof next.gstProfile.defaultEduSac === 'string'
+        ? cleanString(next.gstProfile.defaultEduSac, 10) || '9992'
+        : school.gstProfile?.defaultEduSac || '9992',
+    tuitionExempt:
+      typeof next.gstProfile?.tuitionExempt === 'boolean'
+        ? next.gstProfile.tuitionExempt
+        : school.gstProfile?.tuitionExempt !== false,
+  };
+
   if (dbMode === 'mongodb') {
     await SchoolModel.updateOne(
       { id: safeSchoolId },
@@ -3536,6 +3585,8 @@ export async function updateSettingsInDb(schoolId, next) {
           board: nextBoard,
           grades: nextGrades,
           settings: safeSettings,
+          modules: nextModules,
+          gstProfile: nextGstProfile,
         },
       }
     );
@@ -3551,6 +3602,8 @@ export async function updateSettingsInDb(schoolId, next) {
           board: nextBoard,
           grades: nextGrades,
           settings: safeSettings,
+          modules: nextModules,
+          gstProfile: nextGstProfile,
         }
       : s
   );

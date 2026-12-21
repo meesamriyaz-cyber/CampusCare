@@ -4,6 +4,7 @@ import { useCampus } from '../context/CampusContext';
 import { downloadSafeCsv } from '../utils/csv';
 import { formatIsoDateForDisplay, getFutureIsoDate } from '../utils/dates';
 import { InvoiceStatusBadge, ReceiptModal } from './workspaces/SharedWorkflowPanels';
+import { RazorpayPayButton } from '../modules/payments'; // [PAYMENTS_MODULE]
 
 const PAYMENT_MODES = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
 const STATUS_FILTERS = ['All', 'Pending Verification', 'Overdue', 'Due', 'Paid'];
@@ -41,6 +42,8 @@ export function FeesView() {
   const [dueDate, setDueDate] = useState(getFutureIsoDate(10));
   const [amount, setAmount] = useState('14500');
   const [status, setStatus] = useState('Due');
+  const [hsnSac, setHsnSac] = useState('9992');
+  const [gstRate, setGstRate] = useState('0');
   const [paymentModeDrafts, setPaymentModeDrafts] = useState({});
   const [utrDrafts, setUtrDrafts] = useState({});
   const [rejectDrafts, setRejectDrafts] = useState({});
@@ -113,9 +116,14 @@ export function FeesView() {
       dueDate: formatIsoDateForDisplay(dueDate) || dueDate.trim(),
       amount: Number(amount),
       status,
+      hsnSac: hsnSac.trim() || '9992',
+      gstRate: Number(gstRate) || 0,
+      taxExempt: Number(gstRate) === 0,
     });
     setSelectedStudentId('');
     setStudentName('');
+    setHsnSac('9992');
+    setGstRate('0');
     setComposerOpen(false);
   };
 
@@ -302,6 +310,31 @@ export function FeesView() {
                 <option value="Due">Due</option>
                 <option value="Overdue">Overdue</option>
                 <option value="Paid">Paid</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">HSN / SAC</span>
+              <input
+                type="text"
+                maxLength={10}
+                value={hsnSac}
+                onChange={(e) => setHsnSac(e.target.value)}
+                placeholder="9992"
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-mono text-mono-sm"
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-body text-label-md text-light-on-surface-variant">GST Rule</span>
+              <select
+                value={gstRate}
+                onChange={(e) => setGstRate(e.target.value)}
+                className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
+              >
+                <option value="0">0% Exempt (Tuition SAC 9992)</option>
+                <option value="5">5% GST</option>
+                <option value="12">12% GST</option>
+                <option value="18">18% GST</option>
+                <option value="28">28% GST</option>
               </select>
             </label>
           </div>
@@ -613,6 +646,7 @@ export function FeesView() {
                       </span>
                     ) : (
                       <div className="flex flex-wrap items-center gap-gutter-xs w-full">
+                        <RazorpayPayButton invoice={inv} /> {/* [PAYMENTS_MODULE] */}
                         <input
                           type="text"
                           value={utrDrafts[inv.id] || ''}
@@ -799,6 +833,7 @@ export function FeesView() {
                           </span>
                         ) : (
                           <div className="inline-flex items-center gap-gutter-xs">
+                            <RazorpayPayButton invoice={inv} /> {/* [PAYMENTS_MODULE] */}
                             <input
                               type="text"
                               value={utrDrafts[inv.id] || ''}

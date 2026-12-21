@@ -15,23 +15,30 @@ export function CampusSettingsView() {
     setView,
   } = useCampus();
 
-  const [draft, setDraft] = useState({
-    ...settings,
-    schoolName: activeSchool?.name || '',
-    district: activeSchool?.district || '',
-    board: activeSchool?.board || 'CBSE',
-    grades: activeSchool?.grades || 'Nursery–Class XII',
+  const buildDraft = (s, school) => ({
+    ...s,
+    schoolName: school?.name || '',
+    district: school?.district || '',
+    board: school?.board || 'CBSE',
+    grades: school?.grades || 'Nursery–Class XII',
+    modules: {
+      paymentsEnabled: school?.modules?.paymentsEnabled !== false,
+      accountingEnabled: school?.modules?.accountingEnabled !== false,
+    },
+    gstProfile: {
+      gstin: school?.gstProfile?.gstin || '',
+      stateCode: school?.gstProfile?.stateCode || '01',
+      registrationType: school?.gstProfile?.registrationType || 'exempt_plus_taxable',
+      defaultEduSac: school?.gstProfile?.defaultEduSac || '9992',
+      tuitionExempt: school?.gstProfile?.tuitionExempt !== false,
+    },
   });
+
+  const [draft, setDraft] = useState(() => buildDraft(settings, activeSchool));
   const [savedBanner, setSavedBanner] = useState(false);
 
   useEffect(() => {
-    setDraft({
-      ...settings,
-      schoolName: activeSchool?.name || '',
-      district: activeSchool?.district || '',
-      board: activeSchool?.board || 'CBSE',
-      grades: activeSchool?.grades || 'Nursery–Class XII',
-    });
+    setDraft(buildDraft(settings, activeSchool));
   }, [settings, activeSchool]);
 
   const handleSave = () => {
@@ -283,6 +290,210 @@ export function CampusSettingsView() {
                   onClick={toggleDarkMode}
                   className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors duration-state-change cursor-pointer ${
                     darkMode
+                      ? 'bg-light-primary dark:bg-dark-primary justify-end'
+                      : 'bg-light-outline-variant dark:bg-dark-outline-variant justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-light-surface-container-lowest" />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* [PAYMENTS_MODULE] [ACCOUNTING_MODULE] Plug-and-Play Modules & GST Profile */}
+          <section
+            aria-label="Modules and GST configuration"
+            className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
+          >
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <div>
+                <h2 className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">
+                  Modules &amp; GST profile
+                </h2>
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  Enable or unplug Online Payments and Enterprise Accounting per school
+                </p>
+              </div>
+              <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                SAC {draft.gstProfile?.defaultEduSac || '9992'}
+              </span>
+            </div>
+
+            <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+              <div className="pb-gutter-sm flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                    Razorpay Online Payments
+                  </p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Web checkout &amp; Expo Android payment links (test mode keys via server .env)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.modules?.paymentsEnabled !== false}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      modules: {
+                        ...prev.modules,
+                        paymentsEnabled: prev.modules?.paymentsEnabled === false,
+                      },
+                    }))
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 cursor-pointer ${
+                    draft.modules?.paymentsEnabled !== false
+                      ? 'bg-light-primary dark:bg-dark-primary justify-end'
+                      : 'bg-light-outline-variant dark:bg-dark-outline-variant justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-light-surface-container-lowest" />
+                </button>
+              </div>
+
+              <div className="py-gutter-sm flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                    Enterprise Accounting &amp; GST Suite
+                  </p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Double-entry ledger, payroll, fixed assets, GSTR-1, GSTR-3B &amp; GSTR-2B recon
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.modules?.accountingEnabled !== false}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      modules: {
+                        ...prev.modules,
+                        accountingEnabled: prev.modules?.accountingEnabled === false,
+                      },
+                    }))
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 cursor-pointer ${
+                    draft.modules?.accountingEnabled !== false
+                      ? 'bg-light-primary dark:bg-dark-primary justify-end'
+                      : 'bg-light-outline-variant dark:bg-dark-outline-variant justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-light-surface-container-lowest" />
+                </button>
+              </div>
+
+              <div className="pt-gutter-sm grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-md text-light-on-surface-variant">
+                    School GSTIN (optional)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    value={draft.gstProfile?.gstin || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        gstProfile: { ...prev.gstProfile, gstin: e.target.value.toUpperCase() },
+                      }))
+                    }
+                    placeholder="01AABCS1234D1Z5"
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-xs font-mono text-mono-sm uppercase"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-md text-light-on-surface-variant">
+                    Home State Code
+                  </span>
+                  <select
+                    value={draft.gstProfile?.stateCode || '01'}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        gstProfile: { ...prev.gstProfile, stateCode: e.target.value },
+                      }))
+                    }
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-xs font-body text-body-md"
+                  >
+                    <option value="01">01 · Jammu &amp; Kashmir</option>
+                    <option value="02">02 · Himachal Pradesh</option>
+                    <option value="03">03 · Punjab</option>
+                    <option value="04">04 · Chandigarh</option>
+                    <option value="06">06 · Haryana</option>
+                    <option value="07">07 · Delhi</option>
+                    <option value="09">09 · Uttar Pradesh</option>
+                    <option value="27">27 · Maharashtra</option>
+                    <option value="29">29 · Karnataka</option>
+                    <option value="38">38 · Ladakh</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-md text-light-on-surface-variant">
+                    GST Registration Type
+                  </span>
+                  <select
+                    value={draft.gstProfile?.registrationType || 'exempt_plus_taxable'}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        gstProfile: { ...prev.gstProfile, registrationType: e.target.value },
+                      }))
+                    }
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-xs font-body text-body-md"
+                  >
+                    <option value="exempt_only">Exempt Education Only (Notif 12/2017)</option>
+                    <option value="exempt_plus_taxable">Exempt Tuition + Taxable Ancillary</option>
+                    <option value="regular">Regular GST Taxpayer</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-md text-light-on-surface-variant">
+                    Default Education SAC
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={draft.gstProfile?.defaultEduSac || '9992'}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        gstProfile: { ...prev.gstProfile, defaultEduSac: e.target.value },
+                      }))
+                    }
+                    className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-xs font-mono text-mono-sm"
+                  />
+                </label>
+              </div>
+
+              <div className="pt-gutter-sm flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                    Exempt tuition fees by default (0% GST)
+                  </p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Applies SAC 9992 exemption; override per challan for uniforms or rentals
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.gstProfile?.tuitionExempt !== false}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      gstProfile: {
+                        ...prev.gstProfile,
+                        tuitionExempt: prev.gstProfile?.tuitionExempt === false,
+                      },
+                    }))
+                  }
+                  className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 cursor-pointer ${
+                    draft.gstProfile?.tuitionExempt !== false
                       ? 'bg-light-primary dark:bg-dark-primary justify-end'
                       : 'bg-light-outline-variant dark:bg-dark-outline-variant justify-start'
                   }`}

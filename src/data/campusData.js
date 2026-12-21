@@ -38,6 +38,7 @@ export const NAV_ITEMS_BY_ROLE = {
     { id: 'students', label: 'Students' },
     { id: 'timetable', label: 'Timetable' },
     { id: 'fees', label: 'Fees' },
+    { id: 'accounting', label: 'Accounts & GST' }, // [ACCOUNTING_MODULE]
     { id: 'messages', label: 'Messages' },
     { id: 'care', label: 'Care Desk' },
   ],
@@ -52,6 +53,7 @@ export const NAV_ITEMS_BY_ROLE = {
   finance: [
     { id: 'overview', label: 'Accounts Desk' },
     { id: 'fees', label: 'Fee Ledger' },
+    { id: 'accounting', label: 'Accounts & GST' }, // [ACCOUNTING_MODULE]
     { id: 'students', label: 'Students' },
     { id: 'messages', label: 'Messages' },
     { id: 'care', label: 'Care Desk' },

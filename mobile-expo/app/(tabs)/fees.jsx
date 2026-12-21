@@ -45,6 +45,7 @@ export default function FeesScreen() {
     students,
     invoices,
     submitInvoiceUtr,
+    payInvoiceOnline,
     markInvoicePaid,
     createInvoice,
     createBulkInvoices,
@@ -660,33 +661,50 @@ export default function FeesScreen() {
                     </Text>
                   ) : null}
 
-                  {/* Parent / Student UTR Submit */}
+                  {/* Parent / Student Online Razorpay + UTR Submit */}
                   {isViewer && !isPaid ? (
-                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                      <TextInput
-                        value={utrInputs[inv.id] || ''}
-                        onChangeText={(txt) =>
-                          setUtrInputs((prev) => ({ ...prev, [inv.id]: txt }))
-                        }
-                        placeholder="Enter UPI / UTR ref (6+ chars)"
-                        placeholderTextColor={colors.textMuted}
-                        style={[
-                          styles.input,
-                          {
-                            flex: 1,
-                            backgroundColor: colors.cardLow,
-                            borderColor: colors.border,
-                            color: colors.text,
-                          },
-                        ]}
-                      />
-                      <ActionButton
-                        label="Submit UTR"
-                        disabled={busy}
-                        colors={colors}
-                        onPress={() => handleSubmitUtr(inv.id)}
-                        style={{ minHeight: 46, paddingHorizontal: 14 }}
-                      />
+                    <View style={{ gap: 8 }}>
+                      {activeSchool?.modules?.paymentsEnabled !== false &&
+                      typeof payInvoiceOnline === 'function' ? (
+                        <ActionButton
+                          label="Pay online (Razorpay)"
+                          icon="card-outline"
+                          disabled={busy}
+                          colors={colors}
+                          onPress={() =>
+                            payInvoiceOnline(inv.id).catch((err) => {
+                              showToast(err?.message || 'Online payment link unavailable.');
+                            })
+                          }
+                          style={{ minHeight: 44 }}
+                        />
+                      ) : null}
+                      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                        <TextInput
+                          value={utrInputs[inv.id] || ''}
+                          onChangeText={(txt) =>
+                            setUtrInputs((prev) => ({ ...prev, [inv.id]: txt }))
+                          }
+                          placeholder="Enter UPI / UTR ref (6+ chars)"
+                          placeholderTextColor={colors.textMuted}
+                          style={[
+                            styles.input,
+                            {
+                              flex: 1,
+                              backgroundColor: colors.cardLow,
+                              borderColor: colors.border,
+                              color: colors.text,
+                            },
+                          ]}
+                        />
+                        <ActionButton
+                          label="Submit UTR"
+                          disabled={busy}
+                          colors={colors}
+                          onPress={() => handleSubmitUtr(inv.id)}
+                          style={{ minHeight: 46, paddingHorizontal: 14 }}
+                        />
+                      </View>
                     </View>
                   ) : null}
 
