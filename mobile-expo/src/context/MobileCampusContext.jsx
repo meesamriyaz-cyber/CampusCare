@@ -424,6 +424,16 @@ export function MobileCampusProvider({ children }) {
           }),
         'Payment recorded.'
       ),
+    createInvoice: (payload) =>
+      runMutation(
+        () =>
+          apiRequest('/api/invoices', {
+            method: 'POST',
+            token: tokenRef.current,
+            body: payload,
+          }),
+        'Fee challan created.'
+      ),
     createBulkInvoices: (payload) =>
       runMutation(
         async () => {
@@ -438,6 +448,43 @@ export function MobileCampusProvider({ children }) {
           );
           return res;
         }
+      ),
+    sendInvoiceReminder: (invoiceId) =>
+      runMutation(
+        () =>
+          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/remind`, {
+            method: 'POST',
+            token: tokenRef.current,
+          }),
+        'Payment reminder sent.'
+      ),
+    remindAllInvoices: () =>
+      runMutation(
+        () =>
+          apiRequest('/api/invoices/remind-all', {
+            method: 'POST',
+            token: tokenRef.current,
+          }),
+        'Reminders sent for all open challans.'
+      ),
+    rejectInvoiceUtr: (invoiceId, reason = '') =>
+      runMutation(
+        () =>
+          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/reject-utr`, {
+            method: 'POST',
+            token: tokenRef.current,
+            body: { reason },
+          }),
+        'UTR rejected and challan reopened.'
+      ),
+    deleteInvoice: (invoiceId) =>
+      runMutation(
+        () =>
+          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}`, {
+            method: 'DELETE',
+            token: tokenRef.current,
+          }),
+        'Fee challan deleted.'
       ),
     createLeaveRequest: (payload) =>
       runMutation(
