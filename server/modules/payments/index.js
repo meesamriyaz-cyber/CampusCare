@@ -10,7 +10,9 @@ export function isPaymentsGloballyEnabled() {
 
 export function mountPaymentsRawWebhook(app) {
   if (!isPaymentsGloballyEnabled()) return false;
-  app.use('/api/payments/webhook', createPaymentsRawWebhookRouter());
+  const rawWebhookRouter = createPaymentsRawWebhookRouter();
+  app.use('/api/payments/webhook', rawWebhookRouter);
+  app.use('/api/webhooks/razorpay', rawWebhookRouter);
   return true;
 }
 
