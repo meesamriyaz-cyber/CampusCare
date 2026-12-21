@@ -98,10 +98,21 @@ async function checkInvoiceAccess(req, invoiceId) {
 export function createPaymentsRawWebhookRouter() {
   const router = express.Router();
 
+  // Browser-friendly check to verify ngrok/public tunnel reaches the webhook route
+  router.get('/', (_req, res) => {
+    const cfg = getRazorpayConfig();
+    res.json({
+      ok: true,
+      endpoint: '/api/payments/webhook',
+      accepts: 'POST',
+      webhookConfigured: cfg.webhookConfigured,
+    });
+  });
+
   // MUST be mounted BEFORE express.json() so HMAC verifies raw bytes exactly
   router.post(
     '/',
-    express.raw({ type: 'application/json', limit: '512kb' }),
+    express.raw({ type: ['application/json', 'application/*+json'], limit: '512kb' }),
     async (req, res) => {
       try {
         const signature = req.get('x-razorpay-signature') || '';

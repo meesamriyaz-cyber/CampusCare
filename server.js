@@ -36,7 +36,10 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Origin', requestOrigin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, ngrok-skip-browser-warning, X-Razorpay-Signature, X-Razorpay-Event-Id'
+      );
       res.setHeader('Vary', 'Origin');
     }
     if (req.method === 'OPTIONS') {
