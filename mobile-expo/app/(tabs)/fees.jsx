@@ -19,21 +19,19 @@ import {
   ActionButton,
   Badge,
   Card,
+  ConfirmModal,
   EmptyState,
   HeroCard,
 } from '../../src/components/UI';
-import { formatINR } from '../../src/lib/format';
+import {
+  computeFeeSummary,
+  formatINR,
+  INVOICE_STATUS_FILTERS,
+  invoiceStatusTone,
+  matchesInvoiceFilter,
+  PAYMENT_MODES,
+} from '../../src/lib/format';
 import { shareCsvFile, shareFeeReceiptPdf } from '../../src/lib/exports';
-
-const FILTERS = ['All', 'Due', 'Overdue', 'Pending Verification', 'Paid'];
-
-function invoiceTone(status) {
-  const s = String(status || '').toLowerCase();
-  if (s === 'paid') return 'success';
-  if (s === 'overdue') return 'error';
-  if (s === 'pending verification' || s === 'due') return 'warning';
-  return 'neutral';
-}
 
 export default function FeesScreen() {
   const {
@@ -44,10 +42,16 @@ export default function FeesScreen() {
     busy,
     showToast,
     refreshWorkspace,
+    students,
     invoices,
     submitInvoiceUtr,
     markInvoicePaid,
+    createInvoice,
     createBulkInvoices,
+    sendInvoiceReminder,
+    remindAllInvoices,
+    rejectInvoiceUtr,
+    deleteInvoice,
   } = useMobileCampus();
 
   const canViewFees =
@@ -57,41 +61,51 @@ export default function FeesScreen() {
 
   const [filter, setFilter] = useState('All');
   const [utrInputs, setUtrInputs] = useState({});
-  const [showBulk, setShowBulk] = useState(false);
+  const [rejectDrafts, setRejectDrafts] = useState({});
+  const [rejectOpenId, setRejectOpenId] = useState('');
+  const [modeDrafts, setModeDrafts] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  // Single challan composer state
+  const [activeComposer, setActiveComposer] = useState(''); // '' | 'single' | 'bulk'
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [studentName, setStudentName] = useState('');
+  const [feeHead, setFeeHead] = useState('Term II Tuition & Lab Fee');
+  const [amount, setAmount] = useState('14500');
+  const [dueDate, setDueDate] = useState('Jan 15, 2027');
+  const [newStatus, setNewStatus] = useState('Due');
+
+  // Bulk challans state
   const [bulkSection, setBulkSection] = useState('all');
   const [bulkFeeHead, setBulkFeeHead] = useState('Term II Tuition Fee');
-  const [bulkAmount, setBulkAmount] = useState('');
+  const [bulkAmount, setBulkAmount] = useState('14500');
   const [bulkDueDate, setBulkDueDate] = useState('Jan 15, 2027');
   const [skipExisting, setSkipExisting] = useState(true);
 
-  const stats = useMemo(
-    () =>
-      invoices.reduce(
-        (acc, inv) => {
-          const amt = Number(inv.amount) || 0;
-          const st = String(inv.status || '').toLowerCase();
-          if (st === 'paid') acc.paid += amt;
-          else {
-            acc.due += amt;
-            if (st === 'pending verification') acc.pendingUtr += 1;
-          }
-          return acc;
-        },
-        { paid: 0, due: 0, pendingUtr: 0 }
-      ),
-    [invoices]
+  const feeSummary = useMemo(
+    () => computeFeeSummary(activeSchool, invoices),
+    [activeSchool, invoices]
   );
 
-  const filteredInvoices = useMemo(() => {
-    if (filter === 'All') return invoices;
-    return invoices.filter(
-      (inv) => String(inv.status || '').toLowerCase() === filter.toLowerCase()
-    );
-  }, [filter, invoices]);
+  const filteredInvoices = useMemo(
+    () => invoices.filter((inv) => matchesInvoiceFilter(inv, filter)),
+    [filter, invoices]
+  );
 
   const handleExportCsv = async () => {
     try {
-      const headers = ['Invoice Code', 'Student ID', 'Student', 'Fee Head', 'Amount', 'Status', 'Due Date', 'UTR'];
+      const headers = [
+        'Invoice Code',
+        'Student ID',
+        'Student',
+        'Fee Head',
+        'Amount',
+        'Status',
+        'Due Date',
+        'Payment Mode',
+        'UTR / Ref',
+        'Receipt No',
+      ];
       const rows = filteredInvoices.map((inv) => [
         inv.invoiceCode || inv.id,
         inv.studentId || '',
@@ -100,9 +114,11 @@ export default function FeesScreen() {
         inv.amount || 0,
         inv.status || '',
         inv.dueDate || '',
+        inv.paymentMode || '',
         inv.paymentRef || '',
+        inv.receiptNo || '',
       ]);
-      await shareCsvFile('campuscare-fees.csv', headers, rows);
+      await shareCsvFile(`${activeSchool?.id || 'school'}-fees.csv`, headers, rows);
     } catch (err) {
       showToast(err?.message || 'Unable to share fees CSV.');
     }
@@ -118,13 +134,38 @@ export default function FeesScreen() {
 
   const handleSubmitUtr = async (invoiceId) => {
     const ref = String(utrInputs[invoiceId] || '').trim();
-    if (ref.length < 4) {
-      showToast('Enter a valid UTR / transaction reference (4+ characters).');
+    if (ref.length < 6) {
+      showToast('Enter a valid UPI / bank UTR reference (at least 6 characters).');
       return;
     }
     try {
       await submitInvoiceUtr(invoiceId, ref);
       setUtrInputs((prev) => ({ ...prev, [invoiceId]: '' }));
+    } catch {
+      // handled in context
+    }
+  };
+
+  const handleCreateSingle = async () => {
+    const picked = students.find((s) => s.id === selectedStudentId);
+    const resolvedName = picked ? picked.name : studentName.trim();
+    const amountNum = Number(amount);
+    if (!resolvedName || !feeHead.trim() || !Number.isFinite(amountNum) || amountNum <= 0) {
+      showToast('Choose or enter a student, fee head, and positive INR amount.');
+      return;
+    }
+    try {
+      await createInvoice({
+        studentId: picked?.id || '',
+        studentName: resolvedName,
+        feeHead: feeHead.trim(),
+        dueDate: dueDate.trim() || 'Jan 15, 2027',
+        amount: amountNum,
+        status: newStatus,
+      });
+      setSelectedStudentId('');
+      setStudentName('');
+      setActiveComposer('');
     } catch {
       // handled in context
     }
@@ -144,8 +185,18 @@ export default function FeesScreen() {
         dueDate: bulkDueDate.trim() || 'Jan 15, 2027',
         skipExisting,
       });
-      setBulkAmount('');
-      setShowBulk(false);
+      setActiveComposer('');
+    } catch {
+      // handled in context
+    }
+  };
+
+  const handleRejectUtr = async (invoiceId) => {
+    const reason = String(rejectDrafts[invoiceId] || '').trim();
+    try {
+      await rejectInvoiceUtr(invoiceId, reason);
+      setRejectOpenId('');
+      setRejectDrafts((prev) => ({ ...prev, [invoiceId]: '' }));
     } catch {
       // handled in context
     }
@@ -158,10 +209,12 @@ export default function FeesScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View>
+        <View style={{ flex: 1 }}>
           <Text style={[styles.headerTitle, { color: colors.text }]}>Fees &amp; Receipts</Text>
           <Text style={[styles.headerSub, { color: colors.textMuted }]}>
-            {isStaffFinance ? 'Ledger, UTR review & bulk challans' : 'Pay dues & download receipts'}
+            {isStaffFinance
+              ? 'Synced with Term II school metrics & ledger'
+              : 'Pay dues, submit UTR & share PDF receipts'}
           </Text>
         </View>
         {isStaffFinance ? (
@@ -191,43 +244,255 @@ export default function FeesScreen() {
             />
           }
         >
+          {/* Single Source of Truth Hero Card */}
           <HeroCard colors={colors}>
-            <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
-              {isStaffFinance ? 'COLLECTED TOTAL' : 'BALANCE DUE'}
-            </Text>
+            <View style={styles.between}>
+              <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
+                {isStaffFinance ? 'COLLECTED TOTAL (TERM II)' : 'BALANCE DUE'}
+              </Text>
+              {isStaffFinance ? (
+                <Badge
+                  label={`${feeSummary.feesPct}% of ${formatINR(feeSummary.targetAmount)}`}
+                  tone="success"
+                  colors={colors}
+                />
+              ) : null}
+            </View>
             <Text style={styles.heroAmount}>
-              {formatINR(isStaffFinance ? stats.paid : stats.due)}
+              {formatINR(isStaffFinance ? feeSummary.collectedAmount : feeSummary.ledgerDueTotal)}
             </Text>
+
             <View style={styles.kpiRow}>
               <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
                 <Text style={styles.kpiVal}>
-                  {formatINR(isStaffFinance ? stats.due : stats.paid)}
+                  {formatINR(
+                    isStaffFinance ? feeSummary.outstandingAmount : feeSummary.ledgerPaidTotal
+                  )}
                 </Text>
                 <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
                   {isStaffFinance ? 'Outstanding' : 'Total paid'}
                 </Text>
               </View>
               {isStaffFinance ? (
-                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{stats.pendingUtr}</Text>
-                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
-                    Pending UTR
-                  </Text>
-                </View>
+                <>
+                  <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                    <Text style={styles.kpiVal}>{feeSummary.pendingUtrCount}</Text>
+                    <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
+                      UTR review
+                    </Text>
+                  </View>
+                  <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                    <Text style={styles.kpiVal}>{feeSummary.overdueCount}</Text>
+                    <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
+                      Overdue
+                    </Text>
+                  </View>
+                </>
               ) : null}
             </View>
+
             {isStaffFinance ? (
-              <ActionButton
-                label={showBulk ? 'Hide bulk challans' : 'Issue bulk class challans'}
-                icon={showBulk ? 'chevron-up-outline' : 'add-circle-outline'}
-                variant="light"
-                colors={colors}
-                onPress={() => setShowBulk((v) => !v)}
-              />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <ActionButton
+                  label={activeComposer === 'single' ? 'Close' : 'New challan'}
+                  icon={activeComposer === 'single' ? 'close-outline' : 'add-outline'}
+                  variant="light"
+                  colors={colors}
+                  style={{ flex: 1, minHeight: 42 }}
+                  onPress={() =>
+                    setActiveComposer((cur) => (cur === 'single' ? '' : 'single'))
+                  }
+                />
+                <ActionButton
+                  label={activeComposer === 'bulk' ? 'Close' : 'Bulk challans'}
+                  icon={activeComposer === 'bulk' ? 'close-outline' : 'layers-outline'}
+                  variant="light"
+                  colors={colors}
+                  style={{ flex: 1, minHeight: 42 }}
+                  onPress={() =>
+                    setActiveComposer((cur) => (cur === 'bulk' ? '' : 'bulk'))
+                  }
+                />
+              </View>
             ) : null}
           </HeroCard>
 
-          {isStaffFinance && showBulk ? (
+          {/* Staff Metrics Breakdown (Scholarships + Payment Mode Ledger Totals + Remind All) */}
+          {isStaffFinance ? (
+            <Card colors={colors}>
+              <View style={styles.between}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.metaText, { color: colors.textMuted }]}>
+                    Scholarships &amp; RTE aid
+                  </Text>
+                  <Text style={[styles.itemTitle, { color: colors.text }]}>
+                    {formatINR(feeSummary.scholarshipsAmount)} · {feeSummary.scholarshipsFamilies}{' '}
+                    families
+                  </Text>
+                </View>
+                <ActionButton
+                  label={
+                    feeSummary.openRemindersCount > 0
+                      ? `Remind all (${feeSummary.openRemindersCount})`
+                      : 'All reminded'
+                  }
+                  icon="notifications-outline"
+                  variant="outline"
+                  disabled={busy || feeSummary.openRemindersCount === 0}
+                  colors={colors}
+                  style={{ minHeight: 38, paddingHorizontal: 12 }}
+                  onPress={() => remindAllInvoices()}
+                />
+              </View>
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <Text style={[styles.metaText, { color: colors.textMuted, fontWeight: '600' }]}>
+                Ledger receipts by mode ({formatINR(feeSummary.ledgerPaidTotal)} across paid
+                challans)
+              </Text>
+              <View style={styles.modeGrid}>
+                {PAYMENT_MODES.map((mode) => (
+                  <View
+                    key={mode}
+                    style={[
+                      styles.modeTile,
+                      { backgroundColor: colors.cardLow, borderColor: colors.border },
+                    ]}
+                  >
+                    <Text style={[styles.modeLbl, { color: colors.textMuted }]}>{mode}</Text>
+                    <Text style={[styles.modeVal, { color: colors.text }]}>
+                      {formatINR(feeSummary.modeTotals[mode] || 0)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </Card>
+          ) : null}
+
+          {/* Single Challan Composer */}
+          {isStaffFinance && activeComposer === 'single' ? (
+            <Card colors={colors}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>New fee challan</Text>
+              {students.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8 }}
+                >
+                  {students.map((st) => {
+                    const active = selectedStudentId === st.id;
+                    return (
+                      <Pressable
+                        key={st.id}
+                        onPress={() => {
+                          setSelectedStudentId(active ? '' : st.id);
+                          setStudentName(active ? '' : st.name);
+                        }}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: active ? colors.primary : colors.cardLow,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.chipText, { color: active ? '#FFFFFF' : colors.text }]}>
+                          {st.name} ({st.grade})
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
+              <TextInput
+                value={studentName}
+                onChangeText={(txt) => {
+                  setStudentName(txt);
+                  if (selectedStudentId) setSelectedStudentId('');
+                }}
+                placeholder="Student name"
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.cardLow, borderColor: colors.border, color: colors.text },
+                ]}
+              />
+              <TextInput
+                value={feeHead}
+                onChangeText={setFeeHead}
+                placeholder="Fee head"
+                placeholderTextColor={colors.textMuted}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.cardLow, borderColor: colors.border, color: colors.text },
+                ]}
+              />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <TextInput
+                  value={amount}
+                  onChangeText={setAmount}
+                  placeholder="Amount (₹)"
+                  keyboardType="numeric"
+                  placeholderTextColor={colors.textMuted}
+                  style={[
+                    styles.input,
+                    {
+                      flex: 1,
+                      backgroundColor: colors.cardLow,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                />
+                <TextInput
+                  value={dueDate}
+                  onChangeText={setDueDate}
+                  placeholder="Due date"
+                  placeholderTextColor={colors.textMuted}
+                  style={[
+                    styles.input,
+                    {
+                      flex: 1,
+                      backgroundColor: colors.cardLow,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {['Due', 'Overdue'].map((st) => {
+                  const active = newStatus === st;
+                  return (
+                    <Pressable
+                      key={st}
+                      onPress={() => setNewStatus(st)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? colors.primary : colors.cardLow,
+                          borderColor: active ? colors.primary : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.chipText, { color: active ? '#FFFFFF' : colors.text }]}>
+                        {st}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <ActionButton
+                label={busy ? 'Creating…' : 'Create challan'}
+                icon="add-circle-outline"
+                disabled={busy}
+                colors={colors}
+                onPress={handleCreateSingle}
+              />
+            </Card>
+          ) : null}
+
+          {/* Bulk Challan Composer */}
+          {isStaffFinance && activeComposer === 'bulk' ? (
             <Card colors={colors}>
               <Text style={[styles.sectionTitle, { color: colors.text }]}>Bulk class challans</Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -271,7 +536,12 @@ export default function FeesScreen() {
                   placeholderTextColor={colors.textMuted}
                   style={[
                     styles.input,
-                    { flex: 1, backgroundColor: colors.cardLow, borderColor: colors.border, color: colors.text },
+                    {
+                      flex: 1,
+                      backgroundColor: colors.cardLow,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
                   ]}
                 />
                 <TextInput
@@ -281,7 +551,12 @@ export default function FeesScreen() {
                   placeholderTextColor={colors.textMuted}
                   style={[
                     styles.input,
-                    { flex: 1, backgroundColor: colors.cardLow, borderColor: colors.border, color: colors.text },
+                    {
+                      flex: 1,
+                      backgroundColor: colors.cardLow,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
                   ]}
                 />
               </View>
@@ -305,12 +580,13 @@ export default function FeesScreen() {
             </Card>
           ) : null}
 
+          {/* Status Filter Chips */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: 8 }}
           >
-            {FILTERS.map((f) => {
+            {INVOICE_STATUS_FILTERS.map((f) => {
               const active = filter === f;
               return (
                 <Pressable
@@ -345,6 +621,9 @@ export default function FeesScreen() {
             filteredInvoices.map((inv) => {
               const st = String(inv.status || '').toLowerCase();
               const isPaid = st === 'paid';
+              const isPendingUtr = st === 'pending verification';
+              const chosenMode = modeDrafts[inv.id] || inv.paymentMode || 'UPI';
+
               return (
                 <Card key={inv.id} colors={colors}>
                   <View style={styles.between}>
@@ -356,7 +635,11 @@ export default function FeesScreen() {
                         {inv.feeHead} · Due {inv.dueDate || '—'}
                       </Text>
                     </View>
-                    <Badge label={inv.status || 'Due'} tone={invoiceTone(inv.status)} colors={colors} />
+                    <Badge
+                      label={inv.status || 'Due'}
+                      tone={invoiceStatusTone(inv.status)}
+                      colors={colors}
+                    />
                   </View>
 
                   <View style={styles.between}>
@@ -365,15 +648,19 @@ export default function FeesScreen() {
                     </Text>
                     <Text style={[styles.metaText, { color: colors.textMuted }]}>
                       {inv.invoiceCode || inv.id}
+                      {inv.receiptNo ? ` · ${inv.receiptNo}` : ''}
                     </Text>
                   </View>
 
-                  {inv.paymentRef ? (
+                  {inv.paymentMode || inv.paymentRef ? (
                     <Text style={[styles.metaText, { color: colors.textMuted }]}>
-                      UTR / Ref: {inv.paymentRef}
+                      {inv.paymentMode ? `Mode: ${inv.paymentMode}` : ''}
+                      {inv.paymentMode && inv.paymentRef ? ' · ' : ''}
+                      {inv.paymentRef ? `UTR: ${inv.paymentRef}` : ''}
                     </Text>
                   ) : null}
 
+                  {/* Parent / Student UTR Submit */}
                   {isViewer && !isPaid ? (
                     <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                       <TextInput
@@ -381,7 +668,7 @@ export default function FeesScreen() {
                         onChangeText={(txt) =>
                           setUtrInputs((prev) => ({ ...prev, [inv.id]: txt }))
                         }
-                        placeholder="Enter UPI / UTR reference"
+                        placeholder="Enter UPI / UTR ref (6+ chars)"
                         placeholderTextColor={colors.textMuted}
                         style={[
                           styles.input,
@@ -403,17 +690,116 @@ export default function FeesScreen() {
                     </View>
                   ) : null}
 
+                  {/* Staff Payment Mode Picker + Remind + Reject UTR */}
+                  {isStaffFinance && !isPaid ? (
+                    <>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 6 }}
+                      >
+                        {PAYMENT_MODES.map((mode) => {
+                          const active = chosenMode === mode;
+                          return (
+                            <Pressable
+                              key={mode}
+                              onPress={() =>
+                                setModeDrafts((prev) => ({ ...prev, [inv.id]: mode }))
+                              }
+                              style={[
+                                styles.miniChip,
+                                {
+                                  backgroundColor: active ? colors.primary : colors.cardLow,
+                                  borderColor: active ? colors.primary : colors.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.miniChipText,
+                                  { color: active ? '#FFFFFF' : colors.text },
+                                ]}
+                              >
+                                {mode}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <ActionButton
+                          label={`Mark Paid (${chosenMode})`}
+                          icon="checkmark-circle-outline"
+                          disabled={busy}
+                          colors={colors}
+                          style={{ flex: 1, minHeight: 42 }}
+                          onPress={() => markInvoicePaid(inv.id, chosenMode)}
+                        />
+                        <ActionButton
+                          label={inv.reminded ? 'Sent' : 'Remind'}
+                          icon={inv.reminded ? 'checkmark-done-outline' : 'notifications-outline'}
+                          variant="outline"
+                          disabled={busy || Boolean(inv.reminded)}
+                          colors={colors}
+                          style={{ minHeight: 42, paddingHorizontal: 14 }}
+                          onPress={() => sendInvoiceReminder(inv.id)}
+                        />
+                      </View>
+
+                      {isPendingUtr ? (
+                        rejectOpenId === inv.id ? (
+                          <View style={{ gap: 8 }}>
+                            <TextInput
+                              value={rejectDrafts[inv.id] || ''}
+                              onChangeText={(txt) =>
+                                setRejectDrafts((prev) => ({ ...prev, [inv.id]: txt }))
+                              }
+                              placeholder="Reason for rejecting UTR (optional)"
+                              placeholderTextColor={colors.textMuted}
+                              style={[
+                                styles.input,
+                                {
+                                  backgroundColor: colors.cardLow,
+                                  borderColor: colors.border,
+                                  color: colors.text,
+                                },
+                              ]}
+                            />
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <ActionButton
+                                label="Cancel"
+                                variant="outline"
+                                colors={colors}
+                                style={{ flex: 1, minHeight: 40 }}
+                                onPress={() => setRejectOpenId('')}
+                              />
+                              <ActionButton
+                                label="Confirm reject"
+                                variant="danger"
+                                disabled={busy}
+                                colors={colors}
+                                style={{ flex: 1, minHeight: 40 }}
+                                onPress={() => handleRejectUtr(inv.id)}
+                              />
+                            </View>
+                          </View>
+                        ) : (
+                          <ActionButton
+                            label="Reject UTR"
+                            icon="close-circle-outline"
+                            variant="outline"
+                            disabled={busy}
+                            colors={colors}
+                            style={{ minHeight: 40 }}
+                            onPress={() => setRejectOpenId(inv.id)}
+                          />
+                        )
+                      ) : null}
+                    </>
+                  ) : null}
+
                   <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {isStaffFinance && !isPaid ? (
-                      <ActionButton
-                        label="Mark Paid"
-                        icon="checkmark-circle-outline"
-                        disabled={busy}
-                        colors={colors}
-                        style={{ flex: 1, minHeight: 42 }}
-                        onPress={() => markInvoicePaid(inv.id, inv.paymentRef ? 'UPI' : 'Office')}
-                      />
-                    ) : null}
                     <ActionButton
                       label="Share PDF Receipt"
                       icon="document-outline"
@@ -422,6 +808,19 @@ export default function FeesScreen() {
                       style={{ flex: 1, minHeight: 42 }}
                       onPress={() => handleShareReceipt(inv)}
                     />
+                    {isStaffFinance ? (
+                      <Pressable
+                        onPress={() => setDeleteTarget(inv)}
+                        disabled={busy}
+                        accessibilityLabel={`Delete ${inv.invoiceCode || 'challan'}`}
+                        style={[
+                          styles.deleteBtn,
+                          { backgroundColor: colors.errorBg, borderColor: colors.border },
+                        ]}
+                      >
+                        <Ionicons name="trash-outline" size={18} color={colors.errorText} />
+                      </Pressable>
+                    ) : null}
                   </View>
                 </Card>
               );
@@ -429,6 +828,22 @@ export default function FeesScreen() {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ConfirmModal
+        visible={Boolean(deleteTarget)}
+        title="Delete fee challan?"
+        message={`Remove ${deleteTarget?.invoiceCode || 'challan'} for ${deleteTarget?.studentName || ''} (${formatINR(deleteTarget?.amount)})?`}
+        confirmLabel="Delete"
+        colors={colors}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target?.id) {
+            await deleteInvoice(target.id).catch(() => {});
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -441,6 +856,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 1,
+    gap: 10,
   },
   headerTitle: {
     fontSize: 22,
@@ -475,13 +891,13 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 12,
     paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     alignItems: 'center',
     gap: 2,
   },
   kpiVal: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
   },
   kpiLbl: {
@@ -490,6 +906,35 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 15.5,
+    fontWeight: '700',
+  },
+  itemTitle: {
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  divider: {
+    height: 1,
+    opacity: 0.7,
+  },
+  modeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  modeTile: {
+    width: '48%',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  modeLbl: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  modeVal: {
+    fontSize: 14,
     fontWeight: '700',
   },
   chip: {
@@ -501,6 +946,16 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: 12.5,
     fontWeight: '600',
+  },
+  miniChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  miniChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   between: {
     flexDirection: 'row',
@@ -525,5 +980,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 11,
     fontSize: 14,
+  },
+  deleteBtn: {
+    width: 44,
+    height: 42,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

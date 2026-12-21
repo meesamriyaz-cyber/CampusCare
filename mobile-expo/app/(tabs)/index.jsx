@@ -20,9 +20,11 @@ import {
   HeroCard,
 } from '../../src/components/UI';
 import {
+  computeFeeSummary,
   formatINR,
   getCurrentTimetableDay,
   getInitials,
+  invoiceStatusTone,
   parseAttendancePercent,
   studentSectionOf,
 } from '../../src/lib/format';
@@ -137,23 +139,10 @@ export default function DashboardScreen() {
   const todayDay = getCurrentTimetableDay();
   const todaySlots = Array.isArray(timetable?.[todayDay]) ? timetable[todayDay] : [];
 
-  const invoiceStats = useMemo(() => {
-    return invoices.reduce(
-      (acc, inv) => {
-        const amt = Number(inv.amount) || 0;
-        const st = String(inv.status || '').toLowerCase();
-        if (st === 'paid') {
-          acc.paid += amt;
-        } else {
-          acc.due += amt;
-          if (st === 'pending verification') acc.pendingUtr += 1;
-          if (st === 'overdue') acc.overdue += 1;
-        }
-        return acc;
-      },
-      { paid: 0, due: 0, pendingUtr: 0, overdue: 0 }
-    );
-  }, [invoices]);
+  const feeSummary = useMemo(
+    () => computeFeeSummary(activeSchool, invoices),
+    [activeSchool, invoices]
+  );
 
   const childInvoices = useMemo(() => {
     if (!activeChild) return [];
@@ -630,23 +619,30 @@ export default function DashboardScreen() {
         {isFinance ? (
           <>
             <HeroCard colors={colors}>
-              <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
-                TERM II COLLECTIONS
-              </Text>
-              <Text style={styles.heroAmount}>{formatINR(invoiceStats.paid)}</Text>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
+                  TERM II COLLECTIONS
+                </Text>
+                <Badge
+                  label={`${feeSummary.feesPct}% of ${formatINR(feeSummary.targetAmount)}`}
+                  tone="success"
+                  colors={colors}
+                />
+              </View>
+              <Text style={styles.heroAmount}>{formatINR(feeSummary.collectedAmount)}</Text>
               <View style={styles.kpiRow}>
                 <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{formatINR(invoiceStats.due)}</Text>
+                  <Text style={styles.kpiVal}>{formatINR(feeSummary.outstandingAmount)}</Text>
                   <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
                     Outstanding
                   </Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{invoiceStats.pendingUtr}</Text>
+                  <Text style={styles.kpiVal}>{feeSummary.pendingUtrCount}</Text>
                   <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>UTR review</Text>
                 </View>
                 <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{invoiceStats.overdue}</Text>
+                  <Text style={styles.kpiVal}>{feeSummary.overdueCount}</Text>
                   <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Overdue</Text>
                 </View>
               </View>
@@ -706,7 +702,7 @@ export default function DashboardScreen() {
                           {inv.feeHead} · {formatINR(inv.amount)}
                         </Text>
                       </View>
-                      <Badge label={inv.status} tone={statusTone(inv.status)} colors={colors} />
+                      <Badge label={inv.status} tone={invoiceStatusTone(inv.status)} colors={colors} />
                     </View>
                   ))
               )}
@@ -729,7 +725,7 @@ export default function DashboardScreen() {
                   </View>
                   <View style={[styles.summaryBox, { backgroundColor: colors.cardLow }]}>
                     <Text style={[styles.summaryVal, { color: colors.success }]}>
-                      {formatINR(invoiceStats.paid)}
+                      {formatINR(feeSummary.collectedAmount)}
                     </Text>
                     <Text style={[styles.summaryLbl, { color: colors.textMuted }]}>Collected</Text>
                   </View>
