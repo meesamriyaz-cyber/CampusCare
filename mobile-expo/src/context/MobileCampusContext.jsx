@@ -202,6 +202,8 @@ export function MobileCampusProvider({ children }) {
               wsSeqRef.current += 1;
               setLastWsEvent({ ...payload, seq: wsSeqRef.current });
               refreshConversations(tokenRef.current);
+            } else if (payload?.type === 'workspace:updated') {
+              refreshWorkspace(tokenRef.current);
             }
           } catch {
             // ignore malformed socket frame

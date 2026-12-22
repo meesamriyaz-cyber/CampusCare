@@ -65,7 +65,21 @@ export function AppShell({ children }) {
     (item) => item.id !== 'accounting' || accountingModuleActive // [ACCOUNTING_MODULE]
   );
   const openTriageCount = triageItems.filter((t) => !t.nudged).length;
-  const scopedNotifications = Array.isArray(notifications) ? notifications : [];
+  const scopedNotifications = [
+    ...(unreadMessagesCount > 0
+      ? [
+          {
+            id: 'notif-unread-messages',
+            category: 'Messages',
+            title: `${unreadMessagesCount} unread message${unreadMessagesCount === 1 ? '' : 's'}`,
+            detail: 'Open Messages to read and reply',
+            tone: 'info',
+            targetView: 'messages',
+          },
+        ]
+      : []),
+    ...(Array.isArray(notifications) ? notifications : []),
+  ];
   const notifCount = scopedNotifications.length;
   const branding = activeSchool?.branding || {};
 

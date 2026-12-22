@@ -83,6 +83,7 @@ export default function DashboardScreen() {
     notices,
     timetable,
     notifications,
+    unreadMessagesCount,
     markAllPresent,
     decideLeaveRequest,
     payLabFee,
@@ -356,11 +357,16 @@ export default function DashboardScreen() {
             accessibilityLabel="Notifications"
           >
             <Ionicons name="notifications-outline" size={20} color={colors.text} />
-            {notifications.length > 0 ? (
-              <View style={[styles.bellDot, { backgroundColor: colors.secondary }]}>
-                <Text style={styles.bellCount}>{Math.min(notifications.length, 9)}</Text>
-              </View>
-            ) : null}
+            {(() => {
+              const bellCount =
+                (Array.isArray(notifications) ? notifications.length : 0) +
+                (unreadMessagesCount > 0 ? 1 : 0);
+              return bellCount > 0 ? (
+                <View style={[styles.bellDot, { backgroundColor: colors.secondary }]}>
+                  <Text style={styles.bellCount}>{Math.min(bellCount, 9)}</Text>
+                </View>
+              ) : null;
+            })()}
           </Pressable>
           <Pressable
             onPress={toggleDarkMode}

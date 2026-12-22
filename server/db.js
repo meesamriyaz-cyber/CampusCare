@@ -380,7 +380,7 @@ function buildNotificationsForRole({
 }) {
   const items = [];
 
-  if (role === 'school_admin' || role === 'admin' || role === 'faculty') {
+  if (role === 'admin' || role === 'faculty') {
     const openRolls = Object.entries(rollSubmissions || {}).filter(([, meta]) => !meta?.submitted);
     if (openRolls.length > 0) {
       items.push({
@@ -391,7 +391,7 @@ function buildNotificationsForRole({
           .map(([sec, meta]) => meta?.sectionLabel || (sec === '11a' ? 'Class XI-A' : 'Class X-B'))
           .join(', '),
         tone: 'warning',
-        targetView: 'attendance-roll',
+        targetView: role === 'faculty' ? 'attendance-roll' : 'overview',
       });
     }
     const openTriage = triageItems.filter((t) => !t.nudged).length;
@@ -408,7 +408,7 @@ function buildNotificationsForRole({
   }
 
   const pendingVerification = invoices.filter((i) => i.status === 'Pending Verification');
-  if (pendingVerification.length > 0 && (role === 'school_admin' || role === 'admin' || role === 'finance')) {
+  if (pendingVerification.length > 0 && (role === 'admin' || role === 'finance')) {
     items.push({
       id: 'notif-utr-verify',
       category: 'Fees',
@@ -419,13 +419,29 @@ function buildNotificationsForRole({
     });
   }
 
+  if (pendingVerification.length > 0 && (role === 'parent' || role === 'student')) {
+    items.push({
+      id: 'notif-utr-pending',
+      category: 'Fees',
+      title: `${pendingVerification.length} payment${pendingVerification.length === 1 ? '' : 's'} under Accounts review`,
+      detail: pendingVerification[0]?.paymentRef
+        ? `UTR: ${pendingVerification[0].paymentRef}`
+        : 'Awaiting verification before receipt is issued',
+      tone: 'info',
+      targetView: 'fees',
+    });
+  }
+
   const overdueOrDue = invoices.filter((i) => i.status === 'Overdue' || String(i.status || '').startsWith('Due'));
   if (overdueOrDue.length > 0 && (role === 'parent' || role === 'student')) {
     items.push({
       id: 'notif-fee-due',
       category: 'Fees',
       title: `${overdueOrDue.length} fee challan${overdueOrDue.length === 1 ? '' : 's'} open`,
-      detail: overdueOrDue[0]?.feeHead || 'Submit UPI UTR in Fees ledger',
+      detail:
+        role === 'parent'
+          ? overdueOrDue[0]?.feeHead || 'Pay online or submit UTR in Fees'
+          : overdueOrDue[0]?.feeHead || 'View status in Fees (paid by parent)',
       tone: overdueOrDue.some((i) => i.status === 'Overdue') ? 'error' : 'warning',
       targetView: 'fees',
     });
@@ -444,7 +460,7 @@ function buildNotificationsForRole({
   }
 
   const openCare = careItems.filter((c) => c.status === 'Open');
-  if (openCare.length > 0 && (role === 'school_admin' || role === 'admin' || role === 'faculty' || role === 'finance')) {
+  if (openCare.length > 0 && (role === 'school_admin' || role === 'admin' || role === 'finance')) {
     items.push({
       id: 'notif-care',
       category: 'Care Desk',
