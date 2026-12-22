@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getInitials, getSchoolRoleProfiles, NAV_ITEMS_BY_ROLE } from '../data/campusData';
+import { isSchoolModuleActive } from '../data/moduleCatalog';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
 
@@ -59,9 +60,7 @@ export function AppShell({ children }) {
   const profileEmail = currentUser?.email || fallbackProfile.email;
   const profileLabel = fallbackProfile.label;
   const profileInitials = getInitials(profileName, fallbackProfile.initials);
-  const accountingModuleActive =
-    String(import.meta.env.VITE_ENABLE_ACCOUNTING ?? 'true').toLowerCase() !== 'false' &&
-    activeSchool?.modules?.accountingEnabled !== false;
+  const accountingModuleActive = isSchoolModuleActive(activeSchool, 'accounting');
   const navItems = (NAV_ITEMS_BY_ROLE[role] || NAV_ITEMS_BY_ROLE.student).filter(
     (item) => item.id !== 'accounting' || accountingModuleActive // [ACCOUNTING_MODULE]
   );

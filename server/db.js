@@ -18,6 +18,14 @@ import {
   TriageItemModel,
 } from './models/CampusModels.js';
 import {
+  computeActiveModulesMap,
+  computeSchoolAddonMrrINR,
+  computeSchoolAddonOneTimeINR,
+  MODULE_CATALOG,
+  normalizeModuleEntitlements,
+  normalizeModuleToggles,
+} from './modules/moduleRegistry.js';
+import {
   DEFAULT_SETTINGS,
   SEED_ASSIGNMENTS,
   SEED_CARE_ITEMS,
@@ -704,10 +712,9 @@ function formatSchoolPublicSummary(schoolDoc, envPasscode) {
     grades: schoolDoc.grades,
     status: schoolDoc.billing?.status || schoolDoc.status || 'Active',
     branding: sanitizeBranding(schoolDoc.branding, {}),
-    modules: {
-      paymentsEnabled: schoolDoc.modules?.paymentsEnabled !== false,
-      accountingEnabled: schoolDoc.modules?.accountingEnabled !== false,
-    },
+    modules: normalizeModuleToggles(schoolDoc.modules, {}),
+    moduleEntitlements: normalizeModuleEntitlements(schoolDoc.moduleEntitlements, {}),
+    activeModules: computeActiveModulesMap(schoolDoc),
     protectedRoles,
     adminProtected: protectedRoles.admin,
     needsAdminClaim: !protectedRoles.admin,
@@ -1040,6 +1047,11 @@ export async function getPlatformOverviewInDb() {
       financeName: s.financeName,
       branding,
       billing,
+      modules: normalizeModuleToggles(s.modules, {}),
+      moduleEntitlements: normalizeModuleEntitlements(s.moduleEntitlements, {}),
+      activeModules: computeActiveModulesMap(s),
+      addonMrrINR: computeSchoolAddonMrrINR(s),
+      addonOneTimeINR: computeSchoolAddonOneTimeINR(s),
       protectedRoles: getProtectedRolesMap(s, envPasscode),
       baselineStudentCount: s.baselineStudentCount || 0,
     };
@@ -1050,22 +1062,29 @@ export async function getPlatformOverviewInDb() {
   const subscriptionSchools = schools.filter((s) => s.billing.planType === 'subscription');
   const oneTimeSchools = schools.filter((s) => s.billing.planType === 'one_time');
 
-  const mrrINR = subscriptionSchools.reduce((sum, s) => {
+  const baseMrrINR = subscriptionSchools.reduce((sum, s) => {
     if (s.billing.status === 'Suspended') return sum;
     return sum + (s.billing.billingCycle === 'monthly' ? s.billing.amountINR : Math.round(s.billing.amountINR / 12));
   }, 0);
-  const oneTimeRevenueINR = oneTimeSchools.reduce((sum, s) => sum + (s.billing.amountINR || 0), 0);
+  const addonMrrINR = schools.reduce((sum, s) => sum + (s.addonMrrINR || 0), 0);
+  const mrrINR = baseMrrINR + addonMrrINR;
+  const oneTimeRevenueINR =
+    oneTimeSchools.reduce((sum, s) => sum + (s.billing.amountINR || 0), 0) +
+    schools.reduce((sum, s) => sum + (s.addonOneTimeINR || 0), 0);
   const totalSeats = schools.reduce((sum, s) => sum + (s.billing.seatLimit || 0), 0);
 
   return {
     dbMode,
     syncedAt: new Date().toISOString(),
+    moduleCatalog: MODULE_CATALOG,
     summary: {
       totalSchools: schools.length,
       activeSchools,
       suspendedSchools,
       subscriptionCount: subscriptionSchools.length,
       oneTimeCount: oneTimeSchools.length,
+      baseMrrINR,
+      addonMrrINR,
       mrrINR,
       oneTimeRevenueINR,
       totalSeats,
@@ -1157,6 +1176,8 @@ export async function createCustomerSchoolInDb(input, rolePasscodes = {}) {
     },
     branding,
     billing,
+    modules: normalizeModuleToggles(input.modules, {}),
+    moduleEntitlements: normalizeModuleEntitlements(input.moduleEntitlements, {}),
     rolePasscodes: normalizedPasscodes,
     parentLabFeePaid: false,
     parentSlipSigned: false,
@@ -1277,6 +1298,17 @@ export async function updateCustomerSchoolInDb(schoolId, input = {}) {
 
   const nextBranding = sanitizeBranding(input.branding || {}, existing.branding || {});
   const nextBilling = sanitizeBilling(input.billing || {}, existing.billing || {});
+  const nextEntitlements = normalizeModuleEntitlements(
+    input.moduleEntitlements || {},
+    existing.moduleEntitlements || {}
+  );
+  const nextModules = normalizeModuleToggles(input.modules || {}, existing.modules || {});
+  // If SaaS Admin revokes a paid add-on entitlement, immediately deactivate its runtime toggle too
+  for (const meta of MODULE_CATALOG) {
+    if (!nextEntitlements[meta.id]?.licensed) {
+      nextModules[`${meta.id}Enabled`] = false;
+    }
+  }
 
   if (dbMode === 'mongodb') {
     await SchoolModel.updateOne(
@@ -1294,6 +1326,8 @@ export async function updateCustomerSchoolInDb(schoolId, input = {}) {
           schoolAdminEmail: nextSchoolAdminEmail,
           branding: nextBranding,
           billing: nextBilling,
+          moduleEntitlements: nextEntitlements,
+          modules: nextModules,
         },
       }
     );
@@ -1315,6 +1349,8 @@ export async function updateCustomerSchoolInDb(schoolId, input = {}) {
           schoolAdminEmail: nextSchoolAdminEmail,
           branding: nextBranding,
           billing: nextBilling,
+          moduleEntitlements: nextEntitlements,
+          modules: nextModules,
         }
       : s
   );
@@ -1531,10 +1567,9 @@ function scopeSnapshotForAuth({
     rollClassSize: cleanSchool.rollClassSize,
     branding: publicBranding,
     settings: cleanSchool.settings || DEFAULT_SETTINGS,
-    modules: {
-      paymentsEnabled: cleanSchool.modules?.paymentsEnabled !== false,
-      accountingEnabled: cleanSchool.modules?.accountingEnabled !== false,
-    },
+    modules: normalizeModuleToggles(cleanSchool.modules, {}),
+    moduleEntitlements: normalizeModuleEntitlements(cleanSchool.moduleEntitlements, {}),
+    activeModules: computeActiveModulesMap(cleanSchool),
     gstProfile: {
       gstin: cleanSchool.gstProfile?.gstin || '',
       stateCode: cleanSchool.gstProfile?.stateCode || '01',
@@ -3539,16 +3574,15 @@ export async function updateSettingsInDb(schoolId, next) {
   const nextBoard = cleanString(next.board, 30) || school.board;
   const nextGrades = cleanString(next.grades, 40) || school.grades;
 
-  const nextModules = {
-    paymentsEnabled:
-      typeof next.modules?.paymentsEnabled === 'boolean'
-        ? next.modules.paymentsEnabled
-        : school.modules?.paymentsEnabled !== false,
-    accountingEnabled:
-      typeof next.modules?.accountingEnabled === 'boolean'
-        ? next.modules.accountingEnabled
-        : school.modules?.accountingEnabled !== false,
-  };
+  const existingEntitlements = normalizeModuleEntitlements(school.moduleEntitlements, {});
+  const requestedModules = normalizeModuleToggles(next.modules, school.modules);
+  // STRICT ENTITLEMENT GUARD: Schools may ONLY toggle ON modules licensed by CampusCare SaaS Admin
+  const nextModules = { ...requestedModules };
+  for (const meta of MODULE_CATALOG) {
+    if (!existingEntitlements[meta.id]?.licensed) {
+      nextModules[`${meta.id}Enabled`] = false;
+    }
+  }
 
   const nextGstProfile = {
     gstin:

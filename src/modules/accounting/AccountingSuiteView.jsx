@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useCampus } from '../../context/CampusContext';
+import { isSchoolModuleActive, isSchoolModuleLicensed } from '../../data/moduleCatalog';
 import { currentPeriodKey, formatINR2 } from './accountingHelpers';
 import { AssetsTab } from './AssetsTab';
 import { BillsVendorsTab } from './BillsVendorsTab';
@@ -41,7 +42,8 @@ export function AccountingSuiteView() {
   const [gstr3b, setGstr3b] = useState(null);
 
   const authorized = ['school_admin', 'admin', 'finance'].includes(role);
-  const moduleEnabled = activeSchool?.modules?.accountingEnabled !== false;
+  const moduleLicensed = isSchoolModuleLicensed(activeSchool, 'accounting');
+  const moduleEnabled = isSchoolModuleActive(activeSchool, 'accounting');
 
   const loadAll = useCallback(async () => {
     if (!authorized || !moduleEnabled) {
@@ -108,6 +110,19 @@ export function AccountingSuiteView() {
           <h1 className="font-headline text-headline-md">Access restricted</h1>
           <p className="font-body text-body-md text-light-on-surface-variant mt-2">
             Only Principal, Accountant, and School Admin roles can access the Accounting &amp; GST suite.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  if (!moduleLicensed) {
+    return (
+      <main className="flex-1 max-w-[1240px] w-full mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl">
+        <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-xl text-center">
+          <h1 className="font-headline text-headline-md">Accounting &amp; GST add-on not licensed</h1>
+          <p className="font-body text-body-md text-light-on-surface-variant mt-2">
+            Contact your CampusCare SaaS provider to activate the Enterprise Accounting &amp; GST add-on for your school.
           </p>
         </div>
       </main>

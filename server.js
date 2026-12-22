@@ -48,9 +48,19 @@ async function startServer() {
     next();
   });
 
+  if (IS_PROD && !process.env.SESSION_SECRET) {
+    console.warn(
+      '[CampusCare] Warning: SESSION_SECRET is not set. Sessions will reset on server restart.'
+    );
+  }
+
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (IS_PROD) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
 

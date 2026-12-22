@@ -5,11 +5,16 @@ import {
   requireSchoolTenant,
 } from '../../auth.js';
 import {
+  findSchoolUserById,
   getInvoiceByIdInDb,
   getSchoolRecord,
   getWorkspaceSnapshot,
   markInvoicePaidInDb,
 } from '../../db.js';
+import {
+  isSchoolModuleActive,
+  isSchoolModuleLicensed,
+} from '../moduleRegistry.js';
 import { emitPaymentVerified } from './paymentBridge.js';
 import {
   createTransactionRecord,
@@ -34,7 +39,35 @@ function cleanStr(val, max = 100) {
 }
 
 function isSchoolPaymentsEnabled(school) {
-  return school?.modules?.paymentsEnabled !== false;
+  return isSchoolModuleActive(school, 'payments');
+}
+
+async function ensureActivePaymentsTenant(req, res, next) {
+  try {
+    const school = await getSchoolRecord(req.auth.schoolId);
+    if (!school) return res.status(404).json({ error: 'School workspace not found.' });
+    if ((school.billing?.status || school.status) === 'Suspended') {
+      return res.status(403).json({
+        error: 'School workspace is suspended. Contact CampusCare SaaS support.',
+      });
+    }
+    const user = await findSchoolUserById(req.auth.schoolId, req.auth.userId);
+    if (!user || user.status === 'Disabled') {
+      return res.status(401).json({ error: 'User account is disabled or removed.' });
+    }
+    if (!isSchoolModuleLicensed(school, 'payments')) {
+      return res.status(403).json({
+        error: 'Online Payments add-on is not licensed for this school. Contact CampusCare SaaS.',
+      });
+    }
+    if (!isSchoolPaymentsEnabled(school)) {
+      return res.status(403).json({ error: 'Online payments are disabled for this school.' });
+    }
+    req.schoolRecord = school;
+    next();
+  } catch (err) {
+    res.status(500).json({ error: err?.message || 'Unable to verify school payment access.' });
+  }
 }
 
 async function fulfillVerifiedPayment({ tx, paymentId, source }) {
@@ -184,6 +217,7 @@ export function createPaymentsRouter() {
       const cfg = getRazorpayConfig();
       res.json({
         enabled: true,
+        licensed: isSchoolModuleLicensed(school, 'payments'),
         schoolEnabled: isSchoolPaymentsEnabled(school),
         configured: cfg.configured,
         webhookConfigured: cfg.webhookConfigured,
@@ -195,12 +229,9 @@ export function createPaymentsRouter() {
     }
   });
 
-  router.post('/create-order', requireAuth, requireSchoolTenant, async (req, res) => {
+  router.post('/create-order', requireAuth, requireSchoolTenant, ensureActivePaymentsTenant, async (req, res) => {
     try {
-      const school = await getSchoolRecord(req.auth.schoolId);
-      if (!isSchoolPaymentsEnabled(school)) {
-        return res.status(403).json({ error: 'Online payments are disabled for this school.' });
-      }
+      const school = req.schoolRecord;
       const cfg = getRazorpayConfig();
       if (!cfg.configured) {
         return res.status(503).json({
@@ -274,12 +305,9 @@ export function createPaymentsRouter() {
     }
   });
 
-  router.post('/create-link', requireAuth, requireSchoolTenant, async (req, res) => {
+  router.post('/create-link', requireAuth, requireSchoolTenant, ensureActivePaymentsTenant, async (req, res) => {
     try {
-      const school = await getSchoolRecord(req.auth.schoolId);
-      if (!isSchoolPaymentsEnabled(school)) {
-        return res.status(403).json({ error: 'Online payments are disabled for this school.' });
-      }
+      const school = req.schoolRecord;
       const cfg = getRazorpayConfig();
       if (!cfg.configured) {
         return res.status(503).json({
@@ -354,7 +382,7 @@ export function createPaymentsRouter() {
     }
   });
 
-  router.post('/verify', requireAuth, requireSchoolTenant, async (req, res) => {
+  router.post('/verify', requireAuth, requireSchoolTenant, ensureActivePaymentsTenant, async (req, res) => {
     try {
       const orderId = cleanStr(req.body?.razorpay_order_id, 80);
       const paymentId = cleanStr(req.body?.razorpay_payment_id, 80);
@@ -395,12 +423,23 @@ export function createPaymentsRouter() {
     }
   });
 
-  router.post('/check-link/:paymentLinkId', requireAuth, requireSchoolTenant, async (req, res) => {
+  router.post('/check-link/:paymentLinkId', requireAuth, requireSchoolTenant, ensureActivePaymentsTenant, async (req, res) => {
     try {
       const linkId = cleanStr(req.params.paymentLinkId, 80);
       const tx = await findTransactionByPaymentLinkId(linkId);
       if (!tx || tx.schoolId !== req.auth.schoolId) {
         return res.status(404).json({ error: 'Payment link transaction not found.' });
+      }
+
+      if (
+        (req.auth.role === 'parent' || req.auth.role === 'student') &&
+        tx.initiatedByUserId !== req.auth.userId
+      ) {
+        const snap = await getWorkspaceSnapshot(req.auth.schoolId, req.auth);
+        const owns = (snap?.invoices || []).some((i) => i.id === tx.invoiceId);
+        if (!owns) {
+          return res.status(403).json({ error: 'Access denied for this payment transaction.' });
+        }
       }
 
       if (tx.status === 'paid') {
@@ -433,6 +472,7 @@ export function createPaymentsRouter() {
     '/transactions',
     requireAuth,
     requireSchoolTenant,
+    ensureActivePaymentsTenant,
     requireRoles('school_admin', 'admin', 'finance'),
     async (req, res) => {
       try {
