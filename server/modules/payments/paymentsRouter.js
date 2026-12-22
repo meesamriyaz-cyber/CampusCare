@@ -75,7 +75,17 @@ async function fulfillVerifiedPayment({ tx, paymentId, source }) {
   const alreadyPaid = tx.status === 'paid';
   const existingInv = await getInvoiceByIdInDb(tx.schoolId, tx.invoiceId);
   if (existingInv && existingInv.status !== 'Paid') {
-    await markInvoicePaidInDb(tx.schoolId, tx.invoiceId, 'Razorpay', paymentId || tx.paymentId);
+    await markInvoicePaidInDb(
+      tx.schoolId,
+      tx.invoiceId,
+      'Razorpay',
+      paymentId || tx.paymentId,
+      {
+        id: 'razorpay',
+        name: `Razorpay (${source || 'verified'})`,
+        role: 'gateway',
+      }
+    );
   }
   const updatedTx = await markTransactionPaid(tx.id, {
     paymentId: paymentId || tx.paymentId,
@@ -110,17 +120,29 @@ async function checkInvoiceAccess(req, invoiceId) {
   if (!inv) {
     return { error: 'Fee challan not found.', status: 404 };
   }
-  if (req.auth.role === 'parent' || req.auth.role === 'student') {
+  if (req.auth.role === 'student') {
+    return {
+      error: 'Fee payments must be completed by your parent or guardian account.',
+      status: 403,
+    };
+  }
+  if (req.auth.role === 'parent') {
     const snap = await getWorkspaceSnapshot(schoolId, req.auth);
     const owns = (snap?.invoices || []).some((i) => i.id === inv.id);
     if (!owns) {
-      return { error: 'You can only pay your own fee challans.', status: 403 };
+      return { error: 'You can only pay fee challans for your linked child.', status: 403 };
     }
   } else if (!['admin', 'finance', 'school_admin'].includes(req.auth.role)) {
     return { error: 'Insufficient role permissions to initiate fee payments.', status: 403 };
   }
   if (inv.status === 'Paid') {
-    return { error: 'This fee challan is already marked Paid.', status: 400 };
+    return { error: 'This fee challan is already verified and Paid.', status: 400 };
+  }
+  if (inv.status === 'Pending Verification') {
+    return {
+      error: 'A UTR reference is already awaiting Accounts verification. Wait for approval or rejection before paying online.',
+      status: 400,
+    };
   }
   if (Number(inv.amount || 0) <= 0) {
     return { error: 'Invoice amount must be greater than zero.', status: 400 };

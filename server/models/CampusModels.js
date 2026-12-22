@@ -288,6 +288,13 @@ const FeeInvoiceSchema = new Schema(
     hsnSac: { type: String, default: '9992' },
     gstRate: { type: Number, default: 0 },
     taxExempt: { type: Boolean, default: true },
+    submittedBy: { type: String, default: '' },
+    submittedAt: { type: String, default: '' },
+    verifiedBy: { type: String, default: '' },
+    verifiedAt: { type: String, default: '' },
+    rejectedBy: { type: String, default: '' },
+    rejectedAt: { type: String, default: '' },
+    auditTrail: { type: [Schema.Types.Mixed], default: [] },
   },
   { timestamps: true }
 );

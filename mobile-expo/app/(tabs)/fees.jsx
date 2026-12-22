@@ -60,6 +60,7 @@ export default function FeesScreen() {
     role === 'admin' || role === 'finance' || role === 'parent' || role === 'student';
   const isStaffFinance = role === 'admin' || role === 'finance';
   const isViewer = role === 'parent' || role === 'student';
+  const isParentPayer = role === 'parent';
 
   const [filter, setFilter] = useState('All');
   const [utrInputs, setUtrInputs] = useState({});
@@ -662,51 +663,61 @@ export default function FeesScreen() {
                     </Text>
                   ) : null}
 
-                  {/* Parent / Student Online Razorpay + UTR Submit */}
+                  {/* Parent Online Razorpay + UTR Submit (Students are read-only) */}
                   {isViewer && !isPaid ? (
-                    <View style={{ gap: 8 }}>
-                      {isMobileModuleActive(activeSchool, 'payments') &&
-                      typeof payInvoiceOnline === 'function' ? (
-                        <ActionButton
-                          label="Pay online (Razorpay)"
-                          icon="card-outline"
-                          disabled={busy}
-                          colors={colors}
-                          onPress={() =>
-                            payInvoiceOnline(inv.id).catch((err) => {
-                              showToast(err?.message || 'Online payment link unavailable.');
-                            })
-                          }
-                          style={{ minHeight: 44 }}
-                        />
-                      ) : null}
-                      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                        <TextInput
-                          value={utrInputs[inv.id] || ''}
-                          onChangeText={(txt) =>
-                            setUtrInputs((prev) => ({ ...prev, [inv.id]: txt }))
-                          }
-                          placeholder="Enter UPI / UTR ref (6+ chars)"
-                          placeholderTextColor={colors.textMuted}
-                          style={[
-                            styles.input,
-                            {
-                              flex: 1,
-                              backgroundColor: colors.cardLow,
-                              borderColor: colors.border,
-                              color: colors.text,
-                            },
-                          ]}
-                        />
-                        <ActionButton
-                          label="Submit UTR"
-                          disabled={busy}
-                          colors={colors}
-                          onPress={() => handleSubmitUtr(inv.id)}
-                          style={{ minHeight: 46, paddingHorizontal: 14 }}
-                        />
+                    inv.status === 'Pending Verification' ? (
+                      <Text style={[styles.metaText, { color: colors.primary }]}>
+                        Under review · awaiting Accounts verification
+                      </Text>
+                    ) : !isParentPayer ? (
+                      <Text style={[styles.metaText, { color: colors.textMuted }]}>
+                        Fee payments are completed by your parent/guardian.
+                      </Text>
+                    ) : (
+                      <View style={{ gap: 8 }}>
+                        {isMobileModuleActive(activeSchool, 'payments') &&
+                        typeof payInvoiceOnline === 'function' ? (
+                          <ActionButton
+                            label="Pay online (Razorpay)"
+                            icon="card-outline"
+                            disabled={busy}
+                            colors={colors}
+                            onPress={() =>
+                              payInvoiceOnline(inv.id).catch((err) => {
+                                showToast(err?.message || 'Online payment link unavailable.');
+                              })
+                            }
+                            style={{ minHeight: 44 }}
+                          />
+                        ) : null}
+                        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                          <TextInput
+                            value={utrInputs[inv.id] || ''}
+                            onChangeText={(txt) =>
+                              setUtrInputs((prev) => ({ ...prev, [inv.id]: txt }))
+                            }
+                            placeholder="Enter UPI / UTR ref (6+ chars)"
+                            placeholderTextColor={colors.textMuted}
+                            style={[
+                              styles.input,
+                              {
+                                flex: 1,
+                                backgroundColor: colors.cardLow,
+                                borderColor: colors.border,
+                                color: colors.text,
+                              },
+                            ]}
+                          />
+                          <ActionButton
+                            label="Submit UTR"
+                            disabled={busy}
+                            colors={colors}
+                            onPress={() => handleSubmitUtr(inv.id)}
+                            style={{ minHeight: 46, paddingHorizontal: 14 }}
+                          />
+                        </View>
                       </View>
-                    </View>
+                    )
                   ) : null}
 
                   {/* Staff Payment Mode Picker + Remind + Reject UTR */}

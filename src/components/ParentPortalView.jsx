@@ -7,6 +7,7 @@ import {
   NoticesFeed,
   ReceiptModal,
 } from './workspaces/SharedWorkflowPanels';
+import { RazorpayPayButton } from '../modules/payments'; // [PAYMENTS_MODULE]
 
 export function ParentPortalView() {
   const {
@@ -65,12 +66,21 @@ export function ParentPortalView() {
       )
     : invoices;
 
+  const excursionInvoice =
+    childInvoices.find((inv) =>
+      /excursion|science practical/i.test(String(inv.feeHead || ''))
+    ) || null;
+  const excursionPaidVerified =
+    excursionInvoice?.status === 'Paid' ||
+    (!excursionInvoice && Boolean(child ? child.excursionFeePaid : parentLabFeePaid));
+  const excursionPendingVerify = excursionInvoice?.status === 'Pending Verification';
+
   const childLeaves = child
     ? leaveRequests.filter((lv) => lv.studentId === child.id)
     : leaveRequests;
 
   const openActionsCount =
-    (childExcursionPaid ? 0 : 1) +
+    (excursionPaidVerified ? 0 : 1) +
     (childSlipSigned ? 0 : 1) +
     childInvoices.filter(
       (i) => i.status === 'Overdue' || String(i.status || '').startsWith('Due')
@@ -281,15 +291,23 @@ export function ParentPortalView() {
           </span>
           <p
             className={`font-headline text-headline-md md:text-headline-lg tabular-nums ${
-              childExcursionPaid ? 'text-success' : 'text-light-secondary dark:text-dark-secondary'
+              excursionPaidVerified
+                ? 'text-success'
+                : excursionPendingVerify
+                  ? 'text-light-primary dark:text-dark-primary'
+                  : 'text-light-secondary dark:text-dark-secondary'
             }`}
           >
-            {childExcursionPaid ? '₹0' : '₹1,450'}
+            {excursionPaidVerified ? '₹0' : '₹1,450'}
           </p>
           <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {childExcursionPaid
-              ? `Paid via UPI${childExcursionPaidAt ? ` · ${childExcursionPaidAt}` : ''}`
-              : 'Pending payment'}
+            {excursionPaidVerified
+              ? `Verified Paid${childExcursionPaidAt ? ` · ${childExcursionPaidAt}` : ''}`
+              : excursionPendingVerify
+                ? 'Under review · Accounts'
+                : excursionInvoice
+                  ? `Challan ${excursionInvoice.invoiceCode} · Due`
+                  : 'Challan not issued yet'}
           </span>
         </article>
 
@@ -328,21 +346,44 @@ export function ParentPortalView() {
           </div>
 
           <div className="flex flex-col divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-            <div className="py-gutter-sm flex items-center justify-between gap-gutter-sm">
+            <div className="py-gutter-sm flex items-center justify-between gap-gutter-sm flex-wrap">
               <div className="min-w-0">
                 <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
                   Science practical &amp; excursion fee
                 </p>
                 <p className="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                  {childExcursionPaid
-                    ? `Settled${childExcursionPaidAt ? ` · ${childExcursionPaidAt}` : ''} · Receipt added to challans`
-                    : '₹1,450.00 · Term II activity fee'}
+                  {excursionPaidVerified
+                    ? `Verified Paid${childExcursionPaidAt ? ` · ${childExcursionPaidAt}` : ''} · Receipt issued`
+                    : excursionPendingVerify
+                      ? `UTR submitted (${excursionInvoice?.paymentRef || ''}) · Awaiting Accounts verification`
+                      : excursionInvoice
+                        ? `Challan ${excursionInvoice.invoiceCode} issued · Pay online or submit UTR below`
+                        : '₹1,450.00 · Request challan to pay via Razorpay or UTR'}
                 </p>
               </div>
-              {childExcursionPaid ? (
-                <span className="px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-body text-label-md shrink-0">
+              {excursionPaidVerified ? (
+                <button
+                  type="button"
+                  onClick={() => excursionInvoice && setReceiptInvoice(excursionInvoice)}
+                  className="px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-body text-label-md shrink-0 cursor-pointer"
+                >
                   Paid
+                </button>
+              ) : excursionPendingVerify ? (
+                <span className="px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container text-light-primary font-body text-label-md shrink-0">
+                  Under review
                 </span>
+              ) : excursionInvoice ? (
+                <div className="flex items-center gap-gutter-xs shrink-0">
+                  <RazorpayPayButton invoice={excursionInvoice} />
+                  <button
+                    type="button"
+                    onClick={() => setView('fees')}
+                    className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface font-body text-label-md cursor-pointer"
+                  >
+                    Open Fees
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -350,7 +391,7 @@ export function ParentPortalView() {
                   onClick={() => payParentLabFee(child?.id)}
                   className="px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary shrink-0 font-body text-label-md cursor-pointer disabled:opacity-60"
                 >
-                  Pay ₹1,450
+                  Request challan · ₹1,450
                 </button>
               )}
             </div>
@@ -570,11 +611,18 @@ export function ParentPortalView() {
                   </div>
                 )}
 
+                {inv.status === 'Pending Verification' && (
+                  <p className="font-mono text-mono-sm text-light-primary">
+                    Under review · awaiting Accounts verification
+                  </p>
+                )}
+
                 {inv.status !== 'Paid' && inv.status !== 'Pending Verification' && (
                   <form
                     onSubmit={(e) => handleUtrSubmit(e, inv.id)}
                     className="flex flex-wrap items-center gap-gutter-sm pt-1"
                   >
+                    <RazorpayPayButton invoice={inv} /> {/* [PAYMENTS_MODULE] */}
                     <input
                       type="text"
                       required

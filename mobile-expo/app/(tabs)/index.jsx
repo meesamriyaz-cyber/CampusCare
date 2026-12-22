@@ -526,30 +526,58 @@ export default function DashboardScreen() {
                   )}
                 </View>
                 <View style={[styles.divider, { backgroundColor: colors.border }]} />
-                <View style={styles.actionRow}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={[styles.itemTitle, { color: colors.text }]}>
-                      Science lab &amp; excursion fee
-                    </Text>
-                    <Text style={[styles.metaText, { color: colors.textMuted }]}>
-                      {activeChild.excursionFeePaid
-                        ? `Paid ${activeChild.excursionFeePaidAt || ''}`
-                        : '₹1,450 · Term II practical'}
-                    </Text>
-                  </View>
-                  {activeChild.excursionFeePaid ? (
-                    <Badge label="Paid" tone="success" colors={colors} />
-                  ) : (
-                    <ActionButton
-                      label="Pay ₹1,450"
-                      icon="card-outline"
-                      disabled={busy}
-                      colors={colors}
-                      onPress={() => payLabFee(activeChild.id)}
-                      style={{ minHeight: 40, paddingHorizontal: 14 }}
-                    />
-                  )}
-                </View>
+                {(() => {
+                  const excursionInv = (invoices || []).find(
+                    (i) =>
+                      i.studentId === activeChild.id &&
+                      /excursion|science practical/i.test(String(i.feeHead || ''))
+                  );
+                  const isExcPaid =
+                    excursionInv?.status === 'Paid' ||
+                    (!excursionInv && Boolean(activeChild.excursionFeePaid));
+                  const isExcPending = excursionInv?.status === 'Pending Verification';
+                  return (
+                    <View style={styles.actionRow}>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={[styles.itemTitle, { color: colors.text }]}>
+                          Science lab &amp; excursion fee
+                        </Text>
+                        <Text style={[styles.metaText, { color: colors.textMuted }]}>
+                          {isExcPaid
+                            ? `Verified Paid ${activeChild.excursionFeePaidAt || ''}`
+                            : isExcPending
+                              ? 'Under review · awaiting Accounts'
+                              : excursionInv
+                                ? `Challan ${excursionInv.invoiceCode} Due · Open Fees tab to pay`
+                                : '₹1,450 · Request challan to pay'}
+                        </Text>
+                      </View>
+                      {isExcPaid ? (
+                        <Badge label="Paid" tone="success" colors={colors} />
+                      ) : isExcPending ? (
+                        <Badge label="Under review" tone="warning" colors={colors} />
+                      ) : excursionInv ? (
+                        <ActionButton
+                          label="Open Fees"
+                          icon="card-outline"
+                          disabled={busy}
+                          colors={colors}
+                          onPress={() => router.push('/(tabs)/fees')}
+                          style={{ minHeight: 40, paddingHorizontal: 14 }}
+                        />
+                      ) : (
+                        <ActionButton
+                          label="Request challan"
+                          icon="document-text-outline"
+                          disabled={busy}
+                          colors={colors}
+                          onPress={() => payLabFee(activeChild.id)}
+                          style={{ minHeight: 40, paddingHorizontal: 14 }}
+                        />
+                      )}
+                    </View>
+                  );
+                })()}
               </Card>
             ) : null}
 

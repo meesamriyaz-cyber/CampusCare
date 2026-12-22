@@ -2997,6 +2997,26 @@ export async function createInvoiceInDb(schoolId, input) {
     hsnSac: cleanString(input.hsnSac, 10) || '9992',
     gstRate: Number.isFinite(Number(input.gstRate)) ? Math.max(0, Number(input.gstRate)) : 0,
     taxExempt: input.taxExempt !== false && Number(input.gstRate || 0) === 0,
+    submittedBy: '',
+    submittedAt: '',
+    verifiedBy: status === 'Paid' ? cleanString(input.actor?.name || 'Accounts Desk', 80) : '',
+    verifiedAt: status === 'Paid' ? new Date().toISOString() : '',
+    rejectedBy: '',
+    rejectedAt: '',
+    auditTrail: [
+      {
+        action: status === 'Paid' ? 'CHALLAN_CREATED_PAID' : 'CHALLAN_CREATED',
+        actorId: cleanString(input.actor?.id || '', 60),
+        actorName: cleanString(input.actor?.name || 'System', 80),
+        actorRole: cleanString(input.actor?.role || 'system', 30),
+        statusFrom: '',
+        statusTo: status,
+        paymentMode,
+        paymentRef: cleanString(input.paymentRef, 60),
+        note: cleanString(input.auditNote || 'Fee challan issued', 200),
+        at: new Date().toISOString(),
+      },
+    ],
   };
 
   if (dbMode === 'mongodb') {
@@ -3103,27 +3123,76 @@ export async function getInvoiceByIdInDb(schoolId, id) {
   return localState.invoices.find((i) => i.schoolId === safeSchoolId && i.id === safeId) || null;
 }
 
-export async function submitInvoicePaymentRefInDb(schoolId, id, paymentRef) {
+export async function submitInvoicePaymentRefInDb(schoolId, id, paymentRef, actor = {}) {
   const safeSchoolId = cleanString(schoolId, 60);
   const safeId = cleanString(id, 40);
   const safeRef = cleanString(paymentRef, 60);
   if (!safeRef) return null;
 
-  if (dbMode === 'mongodb') {
-    await FeeInvoiceModel.updateOne(
-      { schoolId: safeSchoolId, id: safeId, status: mongoose.trusted({ $ne: 'Paid' }) },
-      { $set: { status: 'Pending Verification', paymentRef: safeRef, reminded: false } }
-    );
-    return true;
+  const existing = await getInvoiceByIdInDb(safeSchoolId, safeId);
+  if (!existing || existing.status === 'Paid' || existing.status === 'Pending Verification') {
+    return null;
   }
 
-  localState.invoices = localState.invoices.map((inv) =>
-    inv.schoolId === safeSchoolId && inv.id === safeId && inv.status !== 'Paid'
-      ? { ...inv, status: 'Pending Verification', paymentRef: safeRef, reminded: false }
-      : inv
-  );
-  persistLocalStore();
-  return true;
+  const nowIso = new Date().toISOString();
+  const actorName = cleanString(actor?.name || 'Parent', 80);
+  const entry = {
+    action: 'UTR_SUBMITTED',
+    actorId: cleanString(actor?.id || '', 60),
+    actorName,
+    actorRole: cleanString(actor?.role || 'parent', 30),
+    statusFrom: existing.status,
+    statusTo: 'Pending Verification',
+    paymentMode: 'UPI / Bank',
+    paymentRef: safeRef,
+    note: 'Payment reference submitted by parent; awaiting Accounts verification.',
+    at: nowIso,
+  };
+
+  if (dbMode === 'mongodb') {
+    const res = await FeeInvoiceModel.updateOne(
+      {
+        schoolId: safeSchoolId,
+        id: safeId,
+        status: mongoose.trusted({ $nin: ['Paid', 'Pending Verification'] }),
+      },
+      {
+        $set: {
+          status: 'Pending Verification',
+          paymentRef: safeRef,
+          reminded: false,
+          submittedBy: actorName,
+          submittedAt: nowIso,
+        },
+        $push: { auditTrail: entry },
+      }
+    );
+    return res.matchedCount > 0;
+  }
+
+  let updated = false;
+  localState.invoices = localState.invoices.map((inv) => {
+    if (
+      inv.schoolId === safeSchoolId &&
+      inv.id === safeId &&
+      inv.status !== 'Paid' &&
+      inv.status !== 'Pending Verification'
+    ) {
+      updated = true;
+      return {
+        ...inv,
+        status: 'Pending Verification',
+        paymentRef: safeRef,
+        reminded: false,
+        submittedBy: actorName,
+        submittedAt: nowIso,
+        auditTrail: [...(Array.isArray(inv.auditTrail) ? inv.auditTrail : []), entry],
+      };
+    }
+    return inv;
+  });
+  if (updated) persistLocalStore();
+  return updated;
 }
 
 export async function remindInvoiceInDb(schoolId, id) {
@@ -3159,38 +3228,86 @@ export async function remindAllInvoicesInDb(schoolId) {
   return getWorkspaceSnapshot(safeSchoolId);
 }
 
-export async function markInvoicePaidInDb(schoolId, id, paymentMode = 'UPI', paymentRef = '') {
+export async function markInvoicePaidInDb(schoolId, id, paymentMode = 'UPI', paymentRef = '', actor = {}) {
   const safeSchoolId = cleanString(schoolId, 60);
   const safeId = cleanString(id, 40);
+  const existing = await getInvoiceByIdInDb(safeSchoolId, safeId);
+  if (!existing) return getWorkspaceSnapshot(safeSchoolId);
+  // Idempotent guard: preserve original receipt and audit record if already verified Paid
+  if (existing.status === 'Paid') return getWorkspaceSnapshot(safeSchoolId);
+
   const school = await getSchoolRecord(safeSchoolId);
   const allowedModes = ['UPI', 'Cash', 'Bank Transfer', 'Cheque', 'Razorpay'];
   const safeMode = allowedModes.includes(paymentMode) ? paymentMode : 'UPI';
   const safeRef = cleanString(paymentRef, 80);
-  const existing = await getInvoiceByIdInDb(safeSchoolId, safeId);
   const suffix = String(existing?.invoiceCode || safeId).replace(/[^0-9]/g, '').slice(-4) || String(Math.floor(1000 + Math.random() * 9000));
   const receiptNo = existing?.receiptNo || `RCP-${(school?.code || 'SC').toUpperCase()}-${suffix}`;
 
   const paidDateLabel = getServerShortDateLabel();
+  const nowIso = new Date().toISOString();
+  const verifiedBy = cleanString(
+    actor?.name || (safeMode === 'Razorpay' ? 'Razorpay Gateway' : 'Accounts Desk'),
+    80
+  );
+  const entry = {
+    action: safeMode === 'Razorpay' ? 'PAYMENT_VERIFIED_RAZORPAY' : 'PAYMENT_VERIFIED_ACCOUNTS',
+    actorId: cleanString(actor?.id || '', 60),
+    actorName: verifiedBy,
+    actorRole: cleanString(actor?.role || (safeMode === 'Razorpay' ? 'gateway' : 'finance'), 30),
+    statusFrom: existing.status,
+    statusTo: 'Paid',
+    paymentMode: safeMode,
+    paymentRef: safeRef || existing.paymentRef || '',
+    note:
+      safeMode === 'Razorpay'
+        ? 'Verified online payment via Razorpay signature/webhook.'
+        : 'Payment verified and official receipt issued by Accounts Desk.',
+    at: nowIso,
+  };
+
   const patchFields = {
     status: 'Paid',
     paidDate: paidDateLabel,
     paymentMode: safeMode,
     receiptNo,
     reminded: false,
+    verifiedBy,
+    verifiedAt: nowIso,
     ...(safeRef ? { paymentRef: safeRef } : {}),
   };
+
+  const isExcursionFee = /excursion|science practical/i.test(String(existing.feeHead || ''));
+
   if (dbMode === 'mongodb') {
     await FeeInvoiceModel.updateOne(
-      { schoolId: safeSchoolId, id: safeId },
-      { $set: patchFields }
+      { schoolId: safeSchoolId, id: safeId, status: mongoose.trusted({ $ne: 'Paid' }) },
+      { $set: patchFields, $push: { auditTrail: entry } }
     );
+    if (isExcursionFee && existing.studentId) {
+      await StudentModel.updateOne(
+        { schoolId: safeSchoolId, id: existing.studentId },
+        { $set: { excursionFeePaid: true, excursionFeePaidAt: paidDateLabel } }
+      );
+    }
     return getWorkspaceSnapshot(safeSchoolId);
   }
+
   localState.invoices = localState.invoices.map((inv) =>
     inv.schoolId === safeSchoolId && inv.id === safeId
-      ? { ...inv, ...patchFields }
+      ? {
+          ...inv,
+          ...patchFields,
+          auditTrail: [...(Array.isArray(inv.auditTrail) ? inv.auditTrail : []), entry],
+        }
       : inv
   );
+  if (isExcursionFee && existing.studentId) {
+    localState.students = localState.students.map((s) =>
+      s.schoolId === safeSchoolId && s.id === existing.studentId
+        ? { ...s, excursionFeePaid: true, excursionFeePaidAt: paidDateLabel }
+        : s
+    );
+  }
   persistLocalStore();
   return getWorkspaceSnapshot(safeSchoolId);
 }
@@ -3665,23 +3782,32 @@ export async function payParentLabFeeInDb(schoolId, studentId = '', auth = null)
   const targetId = cleanString(studentId, 40) || linkedIds[0] || '';
   if (!targetId) return getWorkspaceSnapshot(safeSchoolId, auth);
 
-  const paidDate = getServerShortDateLabel();
-  let studentDoc = null;
+  const feeHead = 'Science Practical & Excursion Fee';
+  const dueDate = getFutureFullDateLabel(7);
+
+  // Never auto-mark Paid or fabricate a UPI ref. Issue a real Due challan so payment goes
+  // through Razorpay verification or parent UTR submission + Accounts verification.
   if (dbMode === 'mongodb') {
-    studentDoc = await StudentModel.findOne({ schoolId: safeSchoolId, id: targetId });
-    if (studentDoc && !studentDoc.excursionFeePaid) {
-      studentDoc.excursionFeePaid = true;
-      studentDoc.excursionFeePaidAt = paidDate;
-      await studentDoc.save();
+    const studentDoc = await StudentModel.findOne({ schoolId: safeSchoolId, id: targetId }).lean();
+    if (!studentDoc) return getWorkspaceSnapshot(safeSchoolId, auth);
+    const existingInv = await FeeInvoiceModel.findOne({
+      schoolId: safeSchoolId,
+      studentId: studentDoc.id,
+      feeHead: /excursion|science practical/i,
+    }).lean();
+    if (!existingInv) {
       await createInvoiceInDb(safeSchoolId, {
         studentId: studentDoc.id,
         studentName: studentDoc.name,
-        feeHead: 'Science Practical & Excursion Fee',
-        dueDate: paidDate,
+        feeHead,
+        dueDate,
         amount: 1450,
-        status: 'Paid',
-        paymentMode: 'UPI',
-        paymentRef: `UPI-${Date.now().toString().slice(-8)}`,
+        status: 'Due',
+        hsnSac: '9992',
+        gstRate: 0,
+        taxExempt: true,
+        actor: { id: auth?.userId || '', name: auth?.name || 'Parent', role: auth?.role || 'parent' },
+        auditNote: 'Excursion fee challan requested; awaiting payment and verification.',
       });
     }
     return getWorkspaceSnapshot(safeSchoolId, auth);
@@ -3690,23 +3816,28 @@ export async function payParentLabFeeInDb(schoolId, studentId = '', auth = null)
   const targetStudent = localState.students.find(
     (s) => s.schoolId === safeSchoolId && s.id === targetId
   );
-  if (targetStudent && !targetStudent.excursionFeePaid) {
-    localState.students = localState.students.map((s) =>
-      s.schoolId === safeSchoolId && s.id === targetId
-        ? { ...s, excursionFeePaid: true, excursionFeePaidAt: paidDate }
-        : s
+  if (targetStudent) {
+    const existingInv = localState.invoices.find(
+      (i) =>
+        i.schoolId === safeSchoolId &&
+        i.studentId === targetStudent.id &&
+        /excursion|science practical/i.test(String(i.feeHead || ''))
     );
-    persistLocalStore();
-    await createInvoiceInDb(safeSchoolId, {
-      studentId: targetStudent.id,
-      studentName: targetStudent.name,
-      feeHead: 'Science Practical & Excursion Fee',
-      dueDate: paidDate,
-      amount: 1450,
-      status: 'Paid',
-      paymentMode: 'UPI',
-      paymentRef: `UPI-${Date.now().toString().slice(-8)}`,
-    });
+    if (!existingInv) {
+      await createInvoiceInDb(safeSchoolId, {
+        studentId: targetStudent.id,
+        studentName: targetStudent.name,
+        feeHead,
+        dueDate,
+        amount: 1450,
+        status: 'Due',
+        hsnSac: '9992',
+        gstRate: 0,
+        taxExempt: true,
+        actor: { id: auth?.userId || '', name: auth?.name || 'Parent', role: auth?.role || 'parent' },
+        auditNote: 'Excursion fee challan requested; awaiting payment and verification.',
+      });
+    }
   }
   return getWorkspaceSnapshot(safeSchoolId, auth);
 }
@@ -3898,16 +4029,42 @@ export async function updateGradebookRemarkInDb(schoolId, section, studentId, re
   return found;
 }
 
-export async function rejectInvoiceUtrInDb(schoolId, id, reason) {
+export async function rejectInvoiceUtrInDb(schoolId, id, reason, actor = {}) {
   const safeSchoolId = cleanString(schoolId, 60);
   const safeId = cleanString(id, 40);
   const safeReason =
     cleanString(reason, 200) || 'UTR reference could not be matched with bank statement. Please verify and resubmit.';
+  const nowIso = new Date().toISOString();
+  const rejectedBy = cleanString(actor?.name || 'Accounts Desk', 80);
+  const existing = await getInvoiceByIdInDb(safeSchoolId, safeId);
+  if (!existing || existing.status !== 'Pending Verification') return false;
+
+  const entry = {
+    action: 'UTR_REJECTED',
+    actorId: cleanString(actor?.id || '', 60),
+    actorName: rejectedBy,
+    actorRole: cleanString(actor?.role || 'finance', 30),
+    statusFrom: 'Pending Verification',
+    statusTo: 'Overdue',
+    paymentMode: '',
+    paymentRef: existing.paymentRef || '',
+    note: safeReason,
+    at: nowIso,
+  };
 
   if (dbMode === 'mongodb') {
     const res = await FeeInvoiceModel.updateOne(
       { schoolId: safeSchoolId, id: safeId, status: 'Pending Verification' },
-      { $set: { status: 'Overdue', rejectionReason: safeReason, paymentRef: '' } }
+      {
+        $set: {
+          status: 'Overdue',
+          rejectionReason: safeReason,
+          paymentRef: '',
+          rejectedBy,
+          rejectedAt: nowIso,
+        },
+        $push: { auditTrail: entry },
+      }
     );
     return res.matchedCount > 0;
   }
@@ -3920,7 +4077,15 @@ export async function rejectInvoiceUtrInDb(schoolId, id, reason) {
       inv.status === 'Pending Verification'
     ) {
       found = true;
-      return { ...inv, status: 'Overdue', rejectionReason: safeReason, paymentRef: '' };
+      return {
+        ...inv,
+        status: 'Overdue',
+        rejectionReason: safeReason,
+        paymentRef: '',
+        rejectedBy,
+        rejectedAt: nowIso,
+        auditTrail: [...(Array.isArray(inv.auditTrail) ? inv.auditTrail : []), entry],
+      };
     }
     return inv;
   });

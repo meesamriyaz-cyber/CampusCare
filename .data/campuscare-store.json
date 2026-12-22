@@ -897,7 +897,9 @@
           "status": "Late"
         }
       ],
-      "advisorNotes": []
+      "advisorNotes": [],
+      "excursionFeePaid": false,
+      "excursionFeePaidAt": ""
     },
     {
       "schoolId": "chinar-valley-rajbagh",
