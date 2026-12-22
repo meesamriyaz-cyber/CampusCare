@@ -767,6 +767,7 @@ export function CampusProvider({ children }) {
     onSuccess: (platformData) => {
       queryClient.setQueryData(['platformOverview'], platformData);
       queryClient.invalidateQueries({ queryKey: ['schools'] });
+      queryClient.invalidateQueries({ queryKey: ['workspace'] });
       showToast('Customer school theme & plan updated.');
     },
     onError: (err) => showToast(err.message || 'Unable to update customer school.'),

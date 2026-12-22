@@ -37,6 +37,12 @@ const EMPTY_ONBOARD_FORM = {
     renewalDate: 'Dec 2027',
     seatLimit: 1500,
   },
+  modules: {
+    paymentsEnabled: true,
+    accountingEnabled: true,
+    aiChatEnabled: true,
+    transportEnabled: false,
+  },
   moduleEntitlements: createDefaultEntitlements(),
 };
 
@@ -105,6 +111,12 @@ export function SaaSProviderConsole() {
       schoolAdminEmail: school.schoolAdminEmail,
       branding: { ...school.branding },
       billing: { ...school.billing },
+      modules: {
+        paymentsEnabled: school.modules?.paymentsEnabled !== false,
+        accountingEnabled: school.modules?.accountingEnabled !== false,
+        aiChatEnabled: school.modules?.aiChatEnabled !== false,
+        transportEnabled: Boolean(school.modules?.transportEnabled),
+      },
       moduleEntitlements: {
         ...createDefaultEntitlements(),
         ...(school.moduleEntitlements || {}),
@@ -1052,6 +1064,11 @@ export function SaaSProviderConsole() {
                         billingCycle: meta.defaultCycle,
                       };
                     const comingSoon = meta.status === 'coming_soon';
+                    const toggleKey = `${meta.id}Enabled`;
+                    const isRuntimeOn =
+                      !comingSoon &&
+                      Boolean(ent.licensed) &&
+                      activePreview.modules?.[toggleKey] !== false;
                     return (
                       <div
                         key={meta.id}
@@ -1063,28 +1080,56 @@ export function SaaSProviderConsole() {
                               type="checkbox"
                               disabled={comingSoon}
                               checked={!comingSoon && Boolean(ent.licensed)}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const checked = e.target.checked;
                                 setPreviewTarget((prev) => ({
                                   ...prev,
+                                  modules: {
+                                    ...(prev.modules || {}),
+                                    [toggleKey]: checked,
+                                  },
                                   moduleEntitlements: {
                                     ...createDefaultEntitlements(),
                                     ...(prev.moduleEntitlements || {}),
                                     [meta.id]: {
                                       ...ent,
-                                      licensed: e.target.checked,
+                                      licensed: checked,
                                     },
                                   },
-                                }))
-                              }
+                                }));
+                              }}
                               className="accent-light-primary"
                             />
                             <span className="font-body text-label-md text-light-on-surface dark:text-dark-on-surface">
                               {meta.name}
                             </span>
                           </label>
-                          <span className="font-mono text-[11px] text-light-on-surface-variant">
-                            {comingSoon ? 'Roadmap' : ent.licensed ? 'Licensed' : 'Locked'}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {!comingSoon && ent.licensed && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewTarget((prev) => ({
+                                    ...prev,
+                                    modules: {
+                                      ...(prev.modules || {}),
+                                      [toggleKey]: !isRuntimeOn,
+                                    },
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded-full font-mono text-[10px] cursor-pointer transition-colors ${
+                                  isRuntimeOn
+                                    ? 'bg-success-container text-on-success-container'
+                                    : 'bg-light-surface-container-high text-light-on-surface-variant'
+                                }`}
+                              >
+                                {isRuntimeOn ? 'ON' : 'OFF'}
+                              </button>
+                            )}
+                            <span className="font-mono text-[11px] text-light-on-surface-variant">
+                              {comingSoon ? 'Roadmap' : ent.licensed ? 'Licensed' : 'Locked'}
+                            </span>
+                          </div>
                         </div>
                         {!comingSoon && (
                           <div className="grid grid-cols-2 gap-gutter-xs">
