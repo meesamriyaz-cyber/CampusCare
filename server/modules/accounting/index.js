@@ -90,7 +90,9 @@ function attachPaymentAutoPostingBridge() {
         type: 'Receipt',
         date: today,
         period,
-        narration: `Verified ${paymentMode} receipt — ${event.feeHead || 'Fee'} (${event.invoiceCode || event.studentName})${approvedLabel}`,
+        narration: isRazorpay
+          ? `Auto-verified Razorpay receipt — ${event.feeHead || 'Fee'} (${event.invoiceCode || event.studentName}) · Posted to Clearing A/c pending bank settlement`
+          : `Verified ${paymentMode} receipt — ${event.feeHead || 'Fee'} (${event.invoiceCode || event.studentName})${approvedLabel}`,
         reference: ref,
         partyName: event.studentName || 'Student / Parent',
         partyGstin: '',
@@ -103,6 +105,7 @@ function attachPaymentAutoPostingBridge() {
         sgst: split.sgst,
         igst: split.igst,
         source: voucherSource,
+        ...(isRazorpay ? { settlementStatus: 'pending_settlement' } : {}),
         lines,
         createdAtIso: new Date().toISOString(),
       });

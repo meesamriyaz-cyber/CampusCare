@@ -279,10 +279,10 @@ export function AccountantWorkspace() {
               <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
                 <div>
                   <h2 className="font-headline text-title-md text-light-primary dark:text-dark-primary">
-                    Pending verification queue (Accounts approval required)
+                    Pending UTR &amp; challan verifications
                   </h2>
                   <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Online payments, excursion challans, and UTR submissions do not update ledger balances or issue receipts until approved here
+                    Manual UTR references and excursion challans stay on hold until confirmed here. Verified Razorpay payments auto-issue receipts and post to Razorpay Clearing A/c (1030).
                   </p>
                 </div>
                 <span className="font-mono text-mono-sm text-light-primary tabular-nums">

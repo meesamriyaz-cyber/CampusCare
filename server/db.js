@@ -412,8 +412,8 @@ function buildNotificationsForRole({
     items.push({
       id: 'notif-utr-verify',
       category: 'Fees',
-      title: `${pendingVerification.length} payment${pendingVerification.length === 1 ? '' : 's'} awaiting Accounts approval`,
-      detail: 'Review online & UTR submissions before posting to ledger',
+      title: `${pendingVerification.length} UTR / challan submission${pendingVerification.length === 1 ? '' : 's'} awaiting verification`,
+      detail: 'Confirm bank credit before issuing official receipts',
       tone: 'warning',
       targetView: 'fees',
     });
@@ -426,10 +426,8 @@ function buildNotificationsForRole({
       category: 'Fees',
       title: `${pendingVerification.length} payment${pendingVerification.length === 1 ? '' : 's'} under Accounts review`,
       detail: firstPending?.paymentRef
-        ? firstPending.paymentMode === 'Razorpay'
-          ? `Online ref: ${firstPending.paymentRef}`
-          : `UTR: ${firstPending.paymentRef}`
-        : 'Awaiting Accounts approval before receipt is issued',
+        ? `UTR: ${firstPending.paymentRef} · Provisional acknowledgment ready`
+        : 'Awaiting verification before official receipt is issued',
       tone: 'info',
       targetView: 'fees',
     });
@@ -3345,19 +3343,24 @@ export async function markInvoicePaidInDb(schoolId, id, paymentMode = 'UPI', pay
     actor?.name || (safeMode === 'Razorpay' ? 'Razorpay Gateway' : 'Accounts Desk'),
     80
   );
+  const isGatewayAutoVerify =
+    safeMode === 'Razorpay' && (actor?.role === 'gateway' || actor?.id === 'razorpay');
   const entry = {
-    action: safeMode === 'Razorpay' ? 'PAYMENT_APPROVED_RAZORPAY' : 'PAYMENT_VERIFIED_ACCOUNTS',
+    action: isGatewayAutoVerify
+      ? 'PAYMENT_AUTO_VERIFIED_RAZORPAY'
+      : safeMode === 'Razorpay'
+        ? 'PAYMENT_APPROVED_RAZORPAY'
+        : 'PAYMENT_VERIFIED_ACCOUNTS',
     actorId: cleanString(actor?.id || '', 60),
     actorName: verifiedBy,
-    actorRole: cleanString(actor?.role || 'finance', 30),
+    actorRole: cleanString(actor?.role || (isGatewayAutoVerify ? 'gateway' : 'finance'), 30),
     statusFrom: existing.status,
     statusTo: 'Paid',
     paymentMode: safeMode,
     paymentRef: safeRef || existing.paymentRef || '',
-    note:
-      safeMode === 'Razorpay'
-        ? 'Online Razorpay payment approved by Accounts Desk; official receipt issued and posted to ledger.'
-        : 'Payment approved by Accounts Desk; official receipt issued and posted to ledger.',
+    note: isGatewayAutoVerify
+      ? 'Cryptographically verified via Razorpay signature/webhook. Official receipt issued & posted to Razorpay Clearing A/c (1030) pending bank settlement.'
+      : 'Payment approved by Accounts Desk; official receipt issued and posted to ledger.',
     at: nowIso,
   };
 

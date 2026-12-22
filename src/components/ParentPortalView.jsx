@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { formatINR, getSchoolRoleProfiles } from '../data/campusData';
 import { useCampus } from '../context/CampusContext';
 import {
+  AcknowledgmentModal,
   InvoiceStatusBadge,
   LeaveStatusBadge,
   NoticesFeed,
@@ -34,6 +35,7 @@ export function ParentPortalView() {
   const [passOpen, setPassOpen] = useState(false);
   const [utrDrafts, setUtrDrafts] = useState({});
   const [receiptInvoice, setReceiptInvoice] = useState(null);
+  const [ackInvoice, setAckInvoice] = useState(null);
 
   // Leave / early pickup form
   const [leaveCategory, setLeaveCategory] = useState('Early Pickup');
@@ -91,8 +93,10 @@ export function ParentPortalView() {
     const ref = (utrDrafts[invoiceId] || '').trim();
     if (ref.length < 6) return;
     try {
-      await submitInvoiceUtr(invoiceId, ref);
+      const nextSnap = await submitInvoiceUtr(invoiceId, ref);
       setUtrDrafts((prev) => ({ ...prev, [invoiceId]: '' }));
+      const submittedInv = (nextSnap?.invoices || []).find((i) => i.id === invoiceId);
+      if (submittedInv) setAckInvoice(submittedInv);
     } catch {
       // toast handled by mutation
     }
@@ -370,12 +374,19 @@ export function ParentPortalView() {
                   Paid
                 </button>
               ) : excursionPendingVerify ? (
-                <span className="px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container text-light-primary font-body text-label-md shrink-0">
-                  Under review
-                </span>
+                <button
+                  type="button"
+                  onClick={() => excursionInvoice && setAckInvoice(excursionInvoice)}
+                  className="px-gutter-sm py-gutter-xs rounded-full bg-warning-container text-on-warning-container font-body text-label-md shrink-0 cursor-pointer"
+                >
+                  Acknowledgment
+                </button>
               ) : excursionInvoice ? (
                 <div className="flex items-center gap-gutter-xs shrink-0">
-                  <RazorpayPayButton invoice={excursionInvoice} />
+                  <RazorpayPayButton
+                    invoice={excursionInvoice}
+                    onPaid={(paidInv) => setReceiptInvoice(paidInv)}
+                  />
                   <button
                     type="button"
                     onClick={() => setView('fees')}
@@ -612,9 +623,18 @@ export function ParentPortalView() {
                 )}
 
                 {inv.status === 'Pending Verification' && (
-                  <p className="font-mono text-mono-sm text-light-primary">
-                    Under review · awaiting Accounts verification
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                    <p className="font-mono text-mono-sm text-light-primary">
+                      Under review · awaiting Accounts verification
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAckInvoice(inv)}
+                      className="px-gutter-md py-1 rounded-full bg-warning-container text-on-warning-container font-body text-label-md cursor-pointer shrink-0"
+                    >
+                      View acknowledgment
+                    </button>
+                  </div>
                 )}
 
                 {inv.status !== 'Paid' && inv.status !== 'Pending Verification' && (
@@ -622,7 +642,10 @@ export function ParentPortalView() {
                     onSubmit={(e) => handleUtrSubmit(e, inv.id)}
                     className="flex flex-wrap items-center gap-gutter-sm pt-1"
                   >
-                    <RazorpayPayButton invoice={inv} /> {/* [PAYMENTS_MODULE] */}
+                    <RazorpayPayButton
+                      invoice={inv}
+                      onPaid={(paidInv) => setReceiptInvoice(paidInv)}
+                    /> {/* [PAYMENTS_MODULE] */}
                     <input
                       type="text"
                       required
@@ -809,6 +832,11 @@ export function ParentPortalView() {
         invoice={receiptInvoice}
         school={activeSchool}
         onClose={() => setReceiptInvoice(null)}
+      />
+      <AcknowledgmentModal
+        invoice={ackInvoice}
+        school={activeSchool}
+        onClose={() => setAckInvoice(null)}
       />
     </main>
   );
