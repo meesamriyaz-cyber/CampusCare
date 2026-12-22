@@ -15,6 +15,7 @@ import {
   isSchoolModuleActive,
   isSchoolModuleLicensed,
 } from '../moduleRegistry.js';
+import { emitToSchool } from '../../wsHub.js';
 import { emitPaymentVerified } from './paymentBridge.js';
 import {
   createTransactionRecord,
@@ -93,6 +94,7 @@ async function fulfillVerifiedPayment({ tx, paymentId, source }) {
   });
 
   if (!alreadyPaid) {
+    emitToSchool(tx.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     await emitPaymentVerified({
       schoolId: tx.schoolId,
       invoiceId: tx.invoiceId,

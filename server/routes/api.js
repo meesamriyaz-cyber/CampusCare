@@ -81,6 +81,7 @@ import {
 import {
   disconnectSchoolSockets,
   disconnectUserSockets,
+  emitToSchool,
   emitToSchoolParticipants,
   getOnlineUserIdsForSchool,
 } from '../wsHub.js';
@@ -1142,6 +1143,7 @@ router.post(
     if (!submitted) {
       return res.status(400).json({ error: 'Unable to submit UTR reference for this challan.' });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1187,6 +1189,7 @@ router.post(
       name: auth.name || auth.role,
       role: auth.role,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1208,6 +1211,7 @@ router.post(
     if (!updated) {
       return res.status(400).json({ error: 'Only invoices awaiting UTR verification can be rejected.' });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1422,6 +1426,7 @@ router.post(
       dateRange,
       reason,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'leaveRequests' });
     return res.status(201).json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1463,6 +1468,7 @@ router.patch(
       reviewedBy: auth.name,
       decisionNote: req.body?.decisionNote,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'leaveRequests' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1487,6 +1493,7 @@ router.delete(
       });
     }
     await deleteLeaveRequestInDb(req.auth.schoolId, target.id);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'leaveRequests' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1543,6 +1550,7 @@ router.post(
       authorName: auth.name,
       authorRole: auth.role,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'notices' });
     res.status(201).json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1567,6 +1575,7 @@ router.delete(
       return res.status(403).json({ error: 'You can only remove circulars that you published.' });
     }
     await deleteNoticeInDb(req.auth.schoolId, target.id);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'notices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1590,6 +1599,7 @@ router.post(
       campusName: school?.name,
       status: req.body?.status,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'care' });
     res.status(201).json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1609,6 +1619,7 @@ router.patch(
     if (!updated) {
       return res.status(404).json({ error: 'Care entry not found.' });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'care' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1624,6 +1635,7 @@ router.delete(
     if (!deleted) {
       return res.status(404).json({ error: 'Care entry not found.' });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'care' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );

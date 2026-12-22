@@ -69,6 +69,16 @@ export function emitToSchoolParticipants(schoolId, participantIds, eventPayload)
   }
 }
 
+export function emitToSchool(schoolId, eventPayload) {
+  const schoolMap = socketsBySchool.get(schoolId);
+  if (!schoolMap) return;
+  for (const userSet of schoolMap.values()) {
+    for (const ws of userSet) {
+      safeSend(ws, eventPayload);
+    }
+  }
+}
+
 export function disconnectUserSockets(schoolId, userId, reason = 'Session revoked') {
   const schoolMap = socketsBySchool.get(schoolId);
   if (!schoolMap) return;

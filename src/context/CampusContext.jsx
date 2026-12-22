@@ -536,6 +536,11 @@ export function CampusProvider({ children }) {
           if (payload.userId === userIdForSocket) {
             queryClient.invalidateQueries({ queryKey: convsKey });
           }
+          return;
+        }
+
+        if (payload.type === 'workspace:updated') {
+          queryClient.invalidateQueries({ queryKey: ['workspace', schoolIdForSocket] });
         }
       };
 

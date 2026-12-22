@@ -20,7 +20,23 @@ const VIEW_TO_ROUTE = {
 };
 
 export default function NotificationsScreen() {
-  const { notifications, role, colors } = useMobileCampus();
+  const { notifications, unreadMessagesCount, role, colors } = useMobileCampus();
+
+  const mergedNotifications = [
+    ...(unreadMessagesCount > 0
+      ? [
+          {
+            id: 'notif-unread-messages',
+            category: 'Messages',
+            title: `${unreadMessagesCount} unread message${unreadMessagesCount === 1 ? '' : 's'}`,
+            detail: 'Open Messages to reply',
+            tone: 'info',
+            targetView: 'messages',
+          },
+        ]
+      : []),
+    ...(Array.isArray(notifications) ? notifications : []),
+  ];
 
   const resolveRoute = (targetView) => {
     if (targetView === 'fees' && (role === 'faculty' || role === 'school_admin')) {
@@ -52,7 +68,7 @@ export default function NotificationsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
-        {notifications.length === 0 ? (
+        {mergedNotifications.length === 0 ? (
           <Card colors={colors}>
             <EmptyState
               icon="checkmark-done-circle-outline"
@@ -62,7 +78,7 @@ export default function NotificationsScreen() {
             />
           </Card>
         ) : (
-          notifications.map((item) => (
+          mergedNotifications.map((item) => (
             <Pressable
               key={item.id}
               onPress={() => {
