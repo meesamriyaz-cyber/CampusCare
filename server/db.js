@@ -1298,15 +1298,23 @@ export async function updateCustomerSchoolInDb(schoolId, input = {}) {
 
   const nextBranding = sanitizeBranding(input.branding || {}, existing.branding || {});
   const nextBilling = sanitizeBilling(input.billing || {}, existing.billing || {});
+  const prevEntitlements = normalizeModuleEntitlements(existing.moduleEntitlements || {}, {});
   const nextEntitlements = normalizeModuleEntitlements(
     input.moduleEntitlements || {},
     existing.moduleEntitlements || {}
   );
   const nextModules = normalizeModuleToggles(input.modules || {}, existing.modules || {});
-  // If SaaS Admin revokes a paid add-on entitlement, immediately deactivate its runtime toggle too
   for (const meta of MODULE_CATALOG) {
+    const toggleKey = `${meta.id}Enabled`;
     if (!nextEntitlements[meta.id]?.licensed) {
-      nextModules[`${meta.id}Enabled`] = false;
+      // Revoking a paid add-on entitlement immediately deactivates its runtime toggle
+      nextModules[toggleKey] = false;
+    } else if (
+      !prevEntitlements[meta.id]?.licensed &&
+      typeof input.modules?.[toggleKey] !== 'boolean'
+    ) {
+      // Newly licensing or re-licensing a module activates it immediately by default
+      nextModules[toggleKey] = true;
     }
   }
 
@@ -1870,6 +1878,9 @@ function scopeSnapshotForAuth({
         schoolAdminName: cleanSchool.schoolAdminName || 'School Admin Desk',
         schoolAdminEmail: cleanSchool.schoolAdminEmail || 'admin@school.edu.in',
         branding: publicBranding,
+        modules: normalizeModuleToggles(cleanSchool.modules, {}),
+        moduleEntitlements: normalizeModuleEntitlements(cleanSchool.moduleEntitlements, {}),
+        activeModules: computeActiveModulesMap(cleanSchool),
         protectedRoles: getProtectedRolesMap(schoolDoc, envPasscode),
         metrics: fullMetrics,
       },
@@ -1918,6 +1929,9 @@ function scopeSnapshotForAuth({
       schoolAdminEmail: cleanSchool.schoolAdminEmail || 'admin@school.edu.in',
       branding: publicBranding,
       billing: sanitizeBilling(cleanSchool.billing, {}),
+      modules: normalizeModuleToggles(cleanSchool.modules, {}),
+      moduleEntitlements: normalizeModuleEntitlements(cleanSchool.moduleEntitlements, {}),
+      activeModules: computeActiveModulesMap(cleanSchool),
       protectedRoles: getProtectedRolesMap(schoolDoc, envPasscode),
       metrics: fullMetrics,
     },
