@@ -170,7 +170,7 @@ export async function markTransactionAwaitingApproval(
     const existing = stripDoc(await PaymentTransactionModel.findOne({ id: safeId }).lean());
     if (!existing || existing.status === 'paid') return existing;
     const updated = await PaymentTransactionModel.findOneAndUpdate(
-      { id: safeId, status: { $ne: 'paid' } },
+      { id: safeId, status: mongoose.trusted({ $ne: 'paid' }) },
       {
         $set: {
           status: 'awaiting_approval',
@@ -217,7 +217,7 @@ export async function findLatestTransactionByInvoice(schoolId, invoiceId, status
     const query = {
       schoolId: safeSchoolId,
       invoiceId: safeInvoiceId,
-      ...(statusList ? { status: { $in: statusList } } : {}),
+      ...(statusList ? { status: mongoose.trusted({ $in: statusList }) } : {}),
     };
     return stripDoc(
       await PaymentTransactionModel.findOne(query).sort({ createdAtIso: -1 }).lean()
