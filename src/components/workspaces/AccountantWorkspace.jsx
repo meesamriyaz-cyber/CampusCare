@@ -12,6 +12,7 @@ const ACCOUNTANT_TABS = [
 ];
 
 const PAYMENT_MODES = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
+const RECONCILIATION_MODES = ['Razorpay', 'UPI', 'Cash', 'Bank Transfer', 'Cheque'];
 const FEE_HEADS = [
   'Term II Tuition & Lab Fee',
   'Term II Tuition & Bus Fee',
@@ -31,6 +32,7 @@ export function AccountantWorkspace() {
     isMutating,
     createInvoice,
     markInvoicePaid,
+    approveInvoicePayment,
     rejectInvoiceUtr,
     deleteInvoice,
     sendInvoiceReminder,
@@ -67,11 +69,15 @@ export function AccountantWorkspace() {
   };
 
   const pendingVerificationInvoices = invoices.filter((inv) => inv.status === 'Pending Verification');
+  const pendingApprovalAmount = pendingVerificationInvoices.reduce(
+    (sum, inv) => sum + Number(inv.amount || 0),
+    0
+  );
   const openInvoices = invoices.filter((inv) => inv.status !== 'Paid');
   const paidInvoices = invoices.filter((inv) => inv.status === 'Paid');
   const unremindedCount = openInvoices.filter((inv) => !inv.reminded).length;
 
-  const modeTotals = PAYMENT_MODES.reduce((acc, mode) => {
+  const modeTotals = RECONCILIATION_MODES.reduce((acc, mode) => {
     acc[mode] = paidInvoices
       .filter((inv) => (inv.paymentMode || 'UPI') === mode)
       .reduce((sum, inv) => sum + Number(inv.amount || 0), 0);
@@ -207,13 +213,13 @@ export function AccountantWorkspace() {
 
         <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            UTR awaiting verification
+            Pending Accounts approval
           </span>
           <p className="font-headline text-headline-lg text-light-primary dark:text-dark-primary tabular-nums">
             {pendingVerificationInvoices.length}
           </p>
-          <span className="font-body text-body-sm text-light-on-surface-variant">
-            Submitted by parents/students
+          <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+            {formatINR(pendingApprovalAmount)} held until approved
           </span>
         </article>
 
@@ -267,25 +273,35 @@ export function AccountantWorkspace() {
         <div className="flex flex-col gap-gutter-lg">
           {pendingVerificationInvoices.length > 0 && (
             <section
-              aria-label="UTR payments pending verification"
+              aria-label="Payments pending Accounts Desk approval"
               className="bg-light-surface-container-lowest dark:bg-dark-surface-container border-2 border-light-primary rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
                 <div>
                   <h2 className="font-headline text-title-md text-light-primary dark:text-dark-primary">
-                    Submitted UTR references awaiting verification
+                    Pending verification queue (Accounts approval required)
                   </h2>
                   <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Confirm bank/UPI credit before issuing the official receipt
+                    Online payments, excursion challans, and UTR submissions do not update ledger balances or issue receipts until approved here
                   </p>
                 </div>
                 <span className="font-mono text-mono-sm text-light-primary tabular-nums">
-                  {pendingVerificationInvoices.length} TO VERIFY
+                  {pendingVerificationInvoices.length} TO APPROVE · {formatINR(pendingApprovalAmount)}
                 </span>
               </div>
               <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
                 {pendingVerificationInvoices.map((inv) => {
-                  const chosenMode = paymentModeDrafts[inv.id] || 'UPI';
+                  const isRazorpayPending = inv.paymentMode === 'Razorpay';
+                  const isExcursion = /excursion|science practical/i.test(String(inv.feeHead || ''));
+                  const chosenMode = isRazorpayPending
+                    ? 'Razorpay'
+                    : paymentModeDrafts[inv.id] || inv.paymentMode || 'UPI';
+                  const submittedTime = inv.submittedAt
+                    ? new Date(inv.submittedAt).toLocaleString('en-IN', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })
+                    : '';
                   return (
                     <div
                       key={inv.id}
@@ -293,40 +309,63 @@ export function AccountantWorkspace() {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
                         <div className="min-w-0">
-                          <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                            {inv.studentName} ·{' '}
-                            <span className="font-mono text-mono-sm text-light-on-surface-variant">
-                              {inv.invoiceCode}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                              {inv.studentName} ·{' '}
+                              <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                                {inv.invoiceCode}
+                              </span>
+                            </p>
+                            <span className="px-2 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary font-mono text-[11px]">
+                              {isRazorpayPending ? 'RAZORPAY ONLINE' : 'UTR / BANK'}
                             </span>
-                          </p>
+                            {isExcursion && (
+                              <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-mono text-[11px]">
+                                EXCURSION CHALLAN
+                              </span>
+                            )}
+                          </div>
                           <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                            {formatINR(inv.amount)} · {inv.feeHead || 'Tuition Fee'} · UTR:{' '}
+                            {formatINR(inv.amount)} · {inv.feeHead || 'Tuition Fee'} · Ref:{' '}
                             <strong className="text-light-on-surface dark:text-dark-on-surface">
-                              {inv.paymentRef}
+                              {inv.paymentRef || '—'}
                             </strong>
                           </p>
+                          {(inv.submittedBy || submittedTime) && (
+                            <p className="font-body text-body-sm text-light-on-surface-variant">
+                              Submitted by {inv.submittedBy || 'Parent'}
+                              {submittedTime ? ` · ${submittedTime}` : ''}
+                            </p>
+                          )}
                         </div>
                         <div className="flex items-center gap-gutter-xs shrink-0 flex-wrap">
-                          <select
-                            aria-label={`Payment mode for ${inv.invoiceCode}`}
-                            value={chosenMode}
-                            onChange={(e) =>
-                              setPaymentModeDrafts((p) => ({ ...p, [inv.id]: e.target.value }))
-                            }
-                            className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-gutter-sm py-1 font-body text-label-md"
-                          >
-                            {PAYMENT_MODES.map((m) => (
-                              <option key={m} value={m}>
-                                {m}
-                              </option>
-                            ))}
-                          </select>
+                          {isRazorpayPending ? (
+                            <span className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-light-on-surface-variant">
+                              Razorpay
+                            </span>
+                          ) : (
+                            <select
+                              aria-label={`Payment mode for ${inv.invoiceCode}`}
+                              value={chosenMode}
+                              onChange={(e) =>
+                                setPaymentModeDrafts((p) => ({ ...p, [inv.id]: e.target.value }))
+                              }
+                              className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-gutter-sm py-1 font-body text-label-md"
+                            >
+                              {PAYMENT_MODES.map((m) => (
+                                <option key={m} value={m}>
+                                  {m}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                           <button
                             type="button"
-                            onClick={() => markInvoicePaid(inv.id, chosenMode)}
-                            className="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-md cursor-pointer"
+                            disabled={isMutating}
+                            onClick={() => approveInvoicePayment(inv.id, chosenMode)}
+                            className="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-md cursor-pointer disabled:opacity-50"
                           >
-                            Verify &amp; Receipt
+                            Approve &amp; post
                           </button>
                         </div>
                       </div>
@@ -337,7 +376,11 @@ export function AccountantWorkspace() {
                           onChange={(e) =>
                             setRejectReasonDrafts((p) => ({ ...p, [inv.id]: e.target.value }))
                           }
-                          placeholder="Reason if UTR invalid (e.g. reference not found in bank statement)"
+                          placeholder={
+                            isRazorpayPending
+                              ? 'Reason if online payment rejected (e.g. amount mismatch / disputed)'
+                              : 'Reason if UTR invalid (e.g. reference not found in bank statement)'
+                          }
                           aria-label={`Rejection reason for ${inv.invoiceCode}`}
                           className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px] rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-gutter-sm py-1.5 font-body text-body-sm"
                         />
@@ -348,13 +391,15 @@ export function AccountantWorkspace() {
                             await rejectInvoiceUtr(
                               inv.id,
                               (rejectReasonDrafts[inv.id] || '').trim() ||
-                                'UTR could not be matched with bank statement. Please resubmit.'
+                                (isRazorpayPending
+                                  ? 'Online payment could not be verified with gateway settlement. Please contact Accounts.'
+                                  : 'UTR could not be matched with bank statement. Please resubmit.')
                             );
                             setRejectReasonDrafts((p) => ({ ...p, [inv.id]: '' }));
                           }}
                           className="px-gutter-md py-1 rounded-full border border-light-error-container text-light-error font-body text-label-md cursor-pointer disabled:opacity-50"
                         >
-                          Reject UTR
+                          Reject
                         </button>
                       </div>
                     </div>
@@ -365,8 +410,8 @@ export function AccountantWorkspace() {
           )}
 
           {/* Payment Mode Reconciliation Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-sm">
-            {PAYMENT_MODES.map((mode) => (
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-gutter-sm">
+            {RECONCILIATION_MODES.map((mode) => (
               <div
                 key={mode}
                 className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-md"
@@ -433,20 +478,26 @@ export function AccountantWorkspace() {
                         </p>
                       </div>
                       <div className="flex items-center gap-gutter-xs shrink-0 flex-wrap">
-                        <select
-                          aria-label={`Payment mode for ${inv.invoiceCode}`}
-                          value={chosenMode}
-                          onChange={(e) =>
-                            setPaymentModeDrafts((p) => ({ ...p, [inv.id]: e.target.value }))
-                          }
-                          className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-gutter-sm py-1 font-body text-label-md"
-                        >
-                          {PAYMENT_MODES.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
+                        {inv.status === 'Pending Verification' && inv.paymentMode === 'Razorpay' ? (
+                          <span className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-gutter-sm py-1 font-mono text-mono-sm text-light-on-surface-variant">
+                            Razorpay
+                          </span>
+                        ) : (
+                          <select
+                            aria-label={`Payment mode for ${inv.invoiceCode}`}
+                            value={chosenMode}
+                            onChange={(e) =>
+                              setPaymentModeDrafts((p) => ({ ...p, [inv.id]: e.target.value }))
+                            }
+                            className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-gutter-sm py-1 font-body text-label-md"
+                          >
+                            {PAYMENT_MODES.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         {!inv.reminded && inv.status !== 'Pending Verification' && (
                           <button
                             type="button"
@@ -458,10 +509,18 @@ export function AccountantWorkspace() {
                         )}
                         <button
                           type="button"
-                          onClick={() => markInvoicePaid(inv.id, chosenMode)}
-                          className="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-md cursor-pointer"
+                          disabled={isMutating}
+                          onClick={() =>
+                            inv.status === 'Pending Verification'
+                              ? approveInvoicePayment(
+                                  inv.id,
+                                  inv.paymentMode === 'Razorpay' ? 'Razorpay' : chosenMode
+                                )
+                              : markInvoicePaid(inv.id, chosenMode)
+                          }
+                          className="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-md cursor-pointer disabled:opacity-50"
                         >
-                          {inv.status === 'Pending Verification' ? 'Verify' : 'Mark paid'}
+                          {inv.status === 'Pending Verification' ? 'Approve & post' : 'Mark paid'}
                         </button>
                         <button
                           type="button"

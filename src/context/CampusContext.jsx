@@ -1156,13 +1156,35 @@ export function CampusProvider({ children }) {
         ...prev,
         invoices: prev.invoices.map((inv) =>
           inv.id === id
-            ? { ...inv, status: 'Paid', paidDate: formatShortDateLabel(), paymentMode, reminded: false }
+            ? {
+                ...inv,
+                status: 'Paid',
+                paidDate: formatShortDateLabel(),
+                paymentMode:
+                  inv.status === 'Pending Verification' && inv.paymentMode === 'Razorpay'
+                    ? 'Razorpay'
+                    : paymentMode,
+                reminded: false,
+              }
             : inv
         ),
       };
     },
-    'Fee receipt issued and challan marked Paid.'
+    'Payment approved, receipt issued, and posted to ledger.'
   );
+
+  const approveInvoicePaymentMutation = useMutation({
+    mutationFn: ({ id, paymentMode = 'UPI' }) =>
+      apiRequest(`/api/invoices/${encodeURIComponent(id)}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ paymentMode }),
+      }),
+    onSuccess: (nextSnap) => {
+      syncSnapshotCaches(nextSnap);
+      showToast('Payment approved, official receipt issued, and posted to ledger.');
+    },
+    onError: (err) => showToast(err.message || 'Unable to approve payment.'),
+  });
 
   const submitInvoiceUtrMutation = useMutation({
     mutationFn: ({ id, paymentRef }) =>
@@ -1172,7 +1194,7 @@ export function CampusProvider({ children }) {
       }),
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
-      showToast('UTR reference submitted. Accounts desk will verify and issue your receipt.');
+      showToast('UTR reference submitted. Accounts desk will verify and approve your receipt.');
     },
     onError: (err) => showToast(err.message || 'Unable to submit payment reference.'),
   });
@@ -1185,9 +1207,9 @@ export function CampusProvider({ children }) {
       }),
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
-      showToast('UTR rejected and returned to parent with reason.');
+      showToast('Payment submission rejected and returned to parent with reason.');
     },
-    onError: (err) => showToast(err.message || 'Unable to reject UTR reference.'),
+    onError: (err) => showToast(err.message || 'Unable to reject payment submission.'),
   });
 
   const deleteInvoiceMutation = useMutation({
@@ -1529,6 +1551,7 @@ export function CampusProvider({ children }) {
     remindInvoiceMutation.isPending ||
     remindAllInvoicesMutation.isPending ||
     markInvoicePaidMutation.isPending ||
+    approveInvoicePaymentMutation.isPending ||
     submitInvoiceUtrMutation.isPending ||
     rejectInvoiceUtrMutation.isPending ||
     deleteInvoiceMutation.isPending ||
@@ -1668,6 +1691,8 @@ export function CampusProvider({ children }) {
         remindAllInvoices: () => remindAllInvoicesMutation.mutate(),
         markInvoicePaid: (id, paymentMode = 'UPI') =>
           markInvoicePaidMutation.mutate({ id, paymentMode }),
+        approveInvoicePayment: (id, paymentMode = 'UPI') =>
+          approveInvoicePaymentMutation.mutateAsync({ id, paymentMode }),
         submitInvoiceUtr: (id, paymentRef) =>
           submitInvoiceUtrMutation.mutateAsync({ id, paymentRef }),
         rejectInvoiceUtr: (id, reason) => rejectInvoiceUtrMutation.mutateAsync({ id, reason }),

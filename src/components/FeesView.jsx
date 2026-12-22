@@ -21,6 +21,7 @@ export function FeesView() {
     sendInvoiceReminder,
     remindAllInvoices,
     markInvoicePaid,
+    approveInvoicePayment,
     submitInvoiceUtr,
     rejectInvoiceUtr,
     deleteInvoice,
@@ -628,7 +629,7 @@ export function FeesView() {
                 </div>
                 {inv.rejectionReason && inv.status !== 'Paid' && (
                   <p className="font-body text-body-sm text-light-error">
-                    UTR rejected: {inv.rejectionReason}
+                    Payment rejected: {inv.rejectionReason}
                   </p>
                 )}
                 <div className="flex flex-wrap items-center gap-gutter-xs pt-1">
@@ -673,23 +674,29 @@ export function FeesView() {
                     )
                   ) : (
                     <>
-                      <select
-                        aria-label={`Payment mode for ${inv.invoiceCode}`}
-                        value={paymentModeDrafts[inv.id] || 'UPI'}
-                        onChange={(e) =>
-                          setPaymentModeDrafts((prev) => ({
-                            ...prev,
-                            [inv.id]: e.target.value,
-                          }))
-                        }
-                        className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-2 py-1 font-body text-label-md"
-                      >
-                        {PAYMENT_MODES.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
+                      {inv.status === 'Pending Verification' && inv.paymentMode === 'Razorpay' ? (
+                        <span className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-2 py-1 font-mono text-mono-sm text-light-on-surface-variant">
+                          Razorpay
+                        </span>
+                      ) : (
+                        <select
+                          aria-label={`Payment mode for ${inv.invoiceCode}`}
+                          value={paymentModeDrafts[inv.id] || 'UPI'}
+                          onChange={(e) =>
+                            setPaymentModeDrafts((prev) => ({
+                              ...prev,
+                              [inv.id]: e.target.value,
+                            }))
+                          }
+                          className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-2 py-1 font-body text-label-md"
+                        >
+                          {PAYMENT_MODES.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {inv.status !== 'Pending Verification' &&
                         (inv.reminded ? (
                           <span className="px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-body text-label-md">
@@ -706,12 +713,20 @@ export function FeesView() {
                         ))}
                       <button
                         type="button"
+                        disabled={isMutating}
                         onClick={() =>
-                          markInvoicePaid(inv.id, paymentModeDrafts[inv.id] || 'UPI')
+                          inv.status === 'Pending Verification'
+                            ? approveInvoicePayment(
+                                inv.id,
+                                inv.paymentMode === 'Razorpay'
+                                  ? 'Razorpay'
+                                  : paymentModeDrafts[inv.id] || 'UPI'
+                              )
+                            : markInvoicePaid(inv.id, paymentModeDrafts[inv.id] || 'UPI')
                         }
-                        className="px-gutter-sm py-gutter-xs rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary font-body text-label-md cursor-pointer"
+                        className="px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-body text-label-md cursor-pointer disabled:opacity-50"
                       >
-                        {inv.status === 'Pending Verification' ? 'Verify' : 'Mark paid'}
+                        {inv.status === 'Pending Verification' ? 'Approve & post' : 'Mark paid'}
                       </button>
                       {inv.status === 'Pending Verification' && (
                         <div className="flex items-center gap-gutter-xs w-full mt-1">
@@ -805,7 +820,7 @@ export function FeesView() {
                       </span>
                       {inv.rejectionReason && inv.status !== 'Paid' && (
                         <span className="block font-body text-body-sm text-light-error mt-0.5 max-w-[260px] whitespace-normal">
-                          UTR rejected: {inv.rejectionReason}
+                          Payment rejected: {inv.rejectionReason}
                         </span>
                       )}
                     </td>
@@ -864,23 +879,29 @@ export function FeesView() {
                         )
                       ) : (
                         <div className="inline-flex items-center gap-gutter-xs">
-                          <select
-                            aria-label={`Payment mode for ${inv.invoiceCode}`}
-                            value={paymentModeDrafts[inv.id] || 'UPI'}
-                            onChange={(e) =>
-                              setPaymentModeDrafts((prev) => ({
-                                ...prev,
-                                [inv.id]: e.target.value,
-                              }))
-                            }
-                            className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-2 py-1 font-body text-label-md"
-                          >
-                            {PAYMENT_MODES.map((m) => (
-                              <option key={m} value={m}>
-                                {m}
-                              </option>
-                            ))}
-                          </select>
+                          {inv.status === 'Pending Verification' && inv.paymentMode === 'Razorpay' ? (
+                            <span className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-2 py-1 font-mono text-mono-sm text-light-on-surface-variant">
+                              Razorpay
+                            </span>
+                          ) : (
+                            <select
+                              aria-label={`Payment mode for ${inv.invoiceCode}`}
+                              value={paymentModeDrafts[inv.id] || 'UPI'}
+                              onChange={(e) =>
+                                setPaymentModeDrafts((prev) => ({
+                                  ...prev,
+                                  [inv.id]: e.target.value,
+                                }))
+                              }
+                              className="rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-2 py-1 font-body text-label-md"
+                            >
+                              {PAYMENT_MODES.map((m) => (
+                                <option key={m} value={m}>
+                                  {m}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                           {inv.status !== 'Pending Verification' &&
                             (inv.reminded ? (
                               <span className="px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-body text-label-md">
@@ -897,12 +918,20 @@ export function FeesView() {
                             ))}
                           <button
                             type="button"
+                            disabled={isMutating}
                             onClick={() =>
-                              markInvoicePaid(inv.id, paymentModeDrafts[inv.id] || 'UPI')
+                              inv.status === 'Pending Verification'
+                                ? approveInvoicePayment(
+                                    inv.id,
+                                    inv.paymentMode === 'Razorpay'
+                                      ? 'Razorpay'
+                                      : paymentModeDrafts[inv.id] || 'UPI'
+                                  )
+                                : markInvoicePaid(inv.id, paymentModeDrafts[inv.id] || 'UPI')
                             }
-                            className="px-gutter-sm py-gutter-xs rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary font-body text-label-md cursor-pointer hover:bg-light-surface-container-low"
+                            className="px-gutter-sm py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-body text-label-md cursor-pointer hover:opacity-90 disabled:opacity-50"
                           >
-                            {inv.status === 'Pending Verification' ? 'Verify' : 'Mark paid'}
+                            {inv.status === 'Pending Verification' ? 'Approve & post' : 'Mark paid'}
                           </button>
                           {inv.status === 'Pending Verification' && (
                             <>

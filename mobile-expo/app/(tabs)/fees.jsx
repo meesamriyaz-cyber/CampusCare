@@ -659,7 +659,7 @@ export default function FeesScreen() {
                     <Text style={[styles.metaText, { color: colors.textMuted }]}>
                       {inv.paymentMode ? `Mode: ${inv.paymentMode}` : ''}
                       {inv.paymentMode && inv.paymentRef ? ' · ' : ''}
-                      {inv.paymentRef ? `UTR: ${inv.paymentRef}` : ''}
+                      {inv.paymentRef ? `Ref: ${inv.paymentRef}` : ''}
                     </Text>
                   ) : null}
 
@@ -723,58 +723,73 @@ export default function FeesScreen() {
                   {/* Staff Payment Mode Picker + Remind + Reject UTR */}
                   {isStaffFinance && !isPaid ? (
                     <>
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={{ gap: 6 }}
-                      >
-                        {PAYMENT_MODES.map((mode) => {
-                          const active = chosenMode === mode;
-                          return (
-                            <Pressable
-                              key={mode}
-                              onPress={() =>
-                                setModeDrafts((prev) => ({ ...prev, [inv.id]: mode }))
-                              }
-                              style={[
-                                styles.miniChip,
-                                {
-                                  backgroundColor: active ? colors.primary : colors.cardLow,
-                                  borderColor: active ? colors.primary : colors.border,
-                                },
-                              ]}
-                            >
-                              <Text
+                      {!(isPendingUtr && inv.paymentMode === 'Razorpay') ? (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={{ gap: 6 }}
+                        >
+                          {PAYMENT_MODES.map((mode) => {
+                            const active = chosenMode === mode;
+                            return (
+                              <Pressable
+                                key={mode}
+                                onPress={() =>
+                                  setModeDrafts((prev) => ({ ...prev, [inv.id]: mode }))
+                                }
                                 style={[
-                                  styles.miniChipText,
-                                  { color: active ? '#FFFFFF' : colors.text },
+                                  styles.miniChip,
+                                  {
+                                    backgroundColor: active ? colors.primary : colors.cardLow,
+                                    borderColor: active ? colors.primary : colors.border,
+                                  },
                                 ]}
                               >
-                                {mode}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </ScrollView>
+                                <Text
+                                  style={[
+                                    styles.miniChipText,
+                                    { color: active ? '#FFFFFF' : colors.text },
+                                  ]}
+                                >
+                                  {mode}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+                      ) : null}
 
                       <View style={{ flexDirection: 'row', gap: 8 }}>
                         <ActionButton
-                          label={`Mark Paid (${chosenMode})`}
+                          label={
+                            isPendingUtr
+                              ? `Approve & Post (${inv.paymentMode === 'Razorpay' ? 'Razorpay' : chosenMode})`
+                              : `Mark Paid (${chosenMode})`
+                          }
                           icon="checkmark-circle-outline"
                           disabled={busy}
                           colors={colors}
                           style={{ flex: 1, minHeight: 42 }}
-                          onPress={() => markInvoicePaid(inv.id, chosenMode)}
+                          onPress={() =>
+                            markInvoicePaid(
+                              inv.id,
+                              isPendingUtr && inv.paymentMode === 'Razorpay'
+                                ? 'Razorpay'
+                                : chosenMode
+                            )
+                          }
                         />
-                        <ActionButton
-                          label={inv.reminded ? 'Sent' : 'Remind'}
-                          icon={inv.reminded ? 'checkmark-done-outline' : 'notifications-outline'}
-                          variant="outline"
-                          disabled={busy || Boolean(inv.reminded)}
-                          colors={colors}
-                          style={{ minHeight: 42, paddingHorizontal: 14 }}
-                          onPress={() => sendInvoiceReminder(inv.id)}
-                        />
+                        {!isPendingUtr ? (
+                          <ActionButton
+                            label={inv.reminded ? 'Sent' : 'Remind'}
+                            icon={inv.reminded ? 'checkmark-done-outline' : 'notifications-outline'}
+                            variant="outline"
+                            disabled={busy || Boolean(inv.reminded)}
+                            colors={colors}
+                            style={{ minHeight: 42, paddingHorizontal: 14 }}
+                            onPress={() => sendInvoiceReminder(inv.id)}
+                          />
+                        ) : null}
                       </View>
 
                       {isPendingUtr ? (
@@ -785,7 +800,7 @@ export default function FeesScreen() {
                               onChangeText={(txt) =>
                                 setRejectDrafts((prev) => ({ ...prev, [inv.id]: txt }))
                               }
-                              placeholder="Reason for rejecting UTR (optional)"
+                              placeholder="Reason for rejecting submission (optional)"
                               placeholderTextColor={colors.textMuted}
                               style={[
                                 styles.input,
@@ -816,7 +831,7 @@ export default function FeesScreen() {
                           </View>
                         ) : (
                           <ActionButton
-                            label="Reject UTR"
+                            label="Reject submission"
                             icon="close-circle-outline"
                             variant="outline"
                             disabled={busy}

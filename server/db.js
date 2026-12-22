@@ -412,21 +412,24 @@ function buildNotificationsForRole({
     items.push({
       id: 'notif-utr-verify',
       category: 'Fees',
-      title: `${pendingVerification.length} UPI reference${pendingVerification.length === 1 ? '' : 's'} awaiting verification`,
-      detail: 'Confirm UTR and issue receipts',
+      title: `${pendingVerification.length} payment${pendingVerification.length === 1 ? '' : 's'} awaiting Accounts approval`,
+      detail: 'Review online & UTR submissions before posting to ledger',
       tone: 'warning',
       targetView: 'fees',
     });
   }
 
   if (pendingVerification.length > 0 && (role === 'parent' || role === 'student')) {
+    const firstPending = pendingVerification[0];
     items.push({
       id: 'notif-utr-pending',
       category: 'Fees',
       title: `${pendingVerification.length} payment${pendingVerification.length === 1 ? '' : 's'} under Accounts review`,
-      detail: pendingVerification[0]?.paymentRef
-        ? `UTR: ${pendingVerification[0].paymentRef}`
-        : 'Awaiting verification before receipt is issued',
+      detail: firstPending?.paymentRef
+        ? firstPending.paymentMode === 'Razorpay'
+          ? `Online ref: ${firstPending.paymentRef}`
+          : `UTR: ${firstPending.paymentRef}`
+        : 'Awaiting Accounts approval before receipt is issued',
       tone: 'info',
       targetView: 'fees',
     });
@@ -3175,8 +3178,10 @@ export async function submitInvoicePaymentRefInDb(schoolId, id, paymentRef, acto
       {
         $set: {
           status: 'Pending Verification',
+          paymentMode: 'UPI',
           paymentRef: safeRef,
           reminded: false,
+          rejectionReason: '',
           submittedBy: actorName,
           submittedAt: nowIso,
         },
@@ -3198,8 +3203,10 @@ export async function submitInvoicePaymentRefInDb(schoolId, id, paymentRef, acto
       return {
         ...inv,
         status: 'Pending Verification',
+        paymentMode: 'UPI',
         paymentRef: safeRef,
         reminded: false,
+        rejectionReason: '',
         submittedBy: actorName,
         submittedAt: nowIso,
         auditTrail: [...(Array.isArray(inv.auditTrail) ? inv.auditTrail : []), entry],
@@ -3209,6 +3216,79 @@ export async function submitInvoicePaymentRefInDb(schoolId, id, paymentRef, acto
   });
   if (updated) persistLocalStore();
   return updated;
+}
+
+export async function submitGatewayPaymentForVerificationInDb(
+  schoolId,
+  id,
+  { paymentMode = 'Razorpay', paymentRef = '', submittedBy = '', note = '' } = {}
+) {
+  const safeSchoolId = cleanString(schoolId, 60);
+  const safeId = cleanString(id, 40);
+  const safeRef = cleanString(paymentRef, 80);
+  const safeMode = ['Razorpay', 'UPI', 'Bank Transfer'].includes(paymentMode)
+    ? paymentMode
+    : 'Razorpay';
+  if (!safeRef) return null;
+
+  const existing = await getInvoiceByIdInDb(safeSchoolId, safeId);
+  if (!existing) return null;
+  // Never regress an already-approved Paid receipt
+  if (existing.status === 'Paid') return existing;
+  // Idempotent guard for duplicate checkout + webhook delivery
+  if (existing.status === 'Pending Verification' && existing.paymentRef === safeRef) {
+    return existing;
+  }
+
+  const nowIso = new Date().toISOString();
+  const actorName = cleanString(submittedBy || `${safeMode} Gateway`, 80);
+  const entry = {
+    action: 'PAYMENT_CAPTURED_AWAITING_ACCOUNTS',
+    actorId: 'razorpay',
+    actorName,
+    actorRole: 'gateway',
+    statusFrom: existing.status,
+    statusTo: 'Pending Verification',
+    paymentMode: safeMode,
+    paymentRef: safeRef,
+    note:
+      cleanString(note, 220) ||
+      'Payment captured online. Queued for Accounts Desk verification before receipt & ledger posting.',
+    at: nowIso,
+  };
+
+  const patchFields = {
+    status: 'Pending Verification',
+    paymentMode: safeMode,
+    paymentRef: safeRef,
+    reminded: false,
+    rejectionReason: '',
+    submittedBy: actorName,
+    submittedAt: nowIso,
+  };
+
+  if (dbMode === 'mongodb') {
+    await FeeInvoiceModel.updateOne(
+      { schoolId: safeSchoolId, id: safeId, status: mongoose.trusted({ $ne: 'Paid' }) },
+      { $set: patchFields, $push: { auditTrail: entry } }
+    );
+    return getInvoiceByIdInDb(safeSchoolId, safeId);
+  }
+
+  let updatedInv = null;
+  localState.invoices = localState.invoices.map((inv) => {
+    if (inv.schoolId === safeSchoolId && inv.id === safeId && inv.status !== 'Paid') {
+      updatedInv = {
+        ...inv,
+        ...patchFields,
+        auditTrail: [...(Array.isArray(inv.auditTrail) ? inv.auditTrail : []), entry],
+      };
+      return updatedInv;
+    }
+    return inv;
+  });
+  if (updatedInv) persistLocalStore();
+  return updatedInv || existing;
 }
 
 export async function remindInvoiceInDb(schoolId, id) {
@@ -3266,18 +3346,18 @@ export async function markInvoicePaidInDb(schoolId, id, paymentMode = 'UPI', pay
     80
   );
   const entry = {
-    action: safeMode === 'Razorpay' ? 'PAYMENT_VERIFIED_RAZORPAY' : 'PAYMENT_VERIFIED_ACCOUNTS',
+    action: safeMode === 'Razorpay' ? 'PAYMENT_APPROVED_RAZORPAY' : 'PAYMENT_VERIFIED_ACCOUNTS',
     actorId: cleanString(actor?.id || '', 60),
     actorName: verifiedBy,
-    actorRole: cleanString(actor?.role || (safeMode === 'Razorpay' ? 'gateway' : 'finance'), 30),
+    actorRole: cleanString(actor?.role || 'finance', 30),
     statusFrom: existing.status,
     statusTo: 'Paid',
     paymentMode: safeMode,
     paymentRef: safeRef || existing.paymentRef || '',
     note:
       safeMode === 'Razorpay'
-        ? 'Verified online payment via Razorpay signature/webhook.'
-        : 'Payment verified and official receipt issued by Accounts Desk.',
+        ? 'Online Razorpay payment approved by Accounts Desk; official receipt issued and posted to ledger.'
+        : 'Payment approved by Accounts Desk; official receipt issued and posted to ledger.',
     at: nowIso,
   };
 
@@ -4056,13 +4136,13 @@ export async function rejectInvoiceUtrInDb(schoolId, id, reason, actor = {}) {
   if (!existing || existing.status !== 'Pending Verification') return false;
 
   const entry = {
-    action: 'UTR_REJECTED',
+    action: existing.paymentMode === 'Razorpay' ? 'ONLINE_PAYMENT_REJECTED' : 'UTR_REJECTED',
     actorId: cleanString(actor?.id || '', 60),
     actorName: rejectedBy,
     actorRole: cleanString(actor?.role || 'finance', 30),
     statusFrom: 'Pending Verification',
     statusTo: 'Overdue',
-    paymentMode: '',
+    paymentMode: existing.paymentMode || '',
     paymentRef: existing.paymentRef || '',
     note: safeReason,
     at: nowIso,
@@ -4076,6 +4156,7 @@ export async function rejectInvoiceUtrInDb(schoolId, id, reason, actor = {}) {
           status: 'Overdue',
           rejectionReason: safeReason,
           paymentRef: '',
+          paymentMode: '',
           rejectedBy,
           rejectedAt: nowIso,
         },
@@ -4098,6 +4179,7 @@ export async function rejectInvoiceUtrInDb(schoolId, id, reason, actor = {}) {
         status: 'Overdue',
         rejectionReason: safeReason,
         paymentRef: '',
+        paymentMode: '',
         rejectedBy,
         rejectedAt: nowIso,
         auditTrail: [...(Array.isArray(inv.auditTrail) ? inv.auditTrail : []), entry],

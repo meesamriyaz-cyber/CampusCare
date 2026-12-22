@@ -29,12 +29,17 @@ const PaymentTransactionSchema = new Schema(
     currency: { type: String, default: 'INR' },
     status: {
       type: String,
-      enum: ['created', 'paid', 'failed', 'expired'],
+      enum: ['created', 'awaiting_approval', 'paid', 'rejected', 'failed', 'expired'],
       default: 'created',
     },
     initiatedByUserId: { type: String, default: '' },
     initiatedByRole: { type: String, default: '' },
     verifiedSource: { type: String, default: '' },
+    approvedBy: { type: String, default: '' },
+    approvedAtIso: { type: String, default: '' },
+    rejectedBy: { type: String, default: '' },
+    rejectedAtIso: { type: String, default: '' },
+    rejectionReason: { type: String, default: '' },
     createdAtIso: { type: String, default: () => new Date().toISOString() },
     paidAtIso: { type: String, default: '' },
   },
@@ -114,6 +119,11 @@ export async function createTransactionRecord(input) {
     initiatedByUserId: String(input.initiatedByUserId || ''),
     initiatedByRole: String(input.initiatedByRole || ''),
     verifiedSource: '',
+    approvedBy: '',
+    approvedAtIso: '',
+    rejectedBy: '',
+    rejectedAtIso: '',
+    rejectionReason: '',
     createdAtIso: new Date().toISOString(),
     paidAtIso: '',
   };
@@ -149,7 +159,87 @@ export async function findTransactionByPaymentLinkId(paymentLinkId) {
   return state.transactions.find((t) => t.paymentLinkId === safeId) || null;
 }
 
-export async function markTransactionPaid(id, { paymentId = '', verifiedSource = 'checkout' } = {}) {
+export async function markTransactionAwaitingApproval(
+  id,
+  { paymentId = '', verifiedSource = 'checkout' } = {}
+) {
+  const safeId = String(id || '').trim();
+  if (!safeId) return null;
+
+  if (isMongoReady()) {
+    const existing = stripDoc(await PaymentTransactionModel.findOne({ id: safeId }).lean());
+    if (!existing || existing.status === 'paid') return existing;
+    const updated = await PaymentTransactionModel.findOneAndUpdate(
+      { id: safeId, status: { $ne: 'paid' } },
+      {
+        $set: {
+          status: 'awaiting_approval',
+          ...(paymentId ? { paymentId: String(paymentId) } : {}),
+          verifiedSource: String(verifiedSource || 'checkout'),
+          rejectionReason: '',
+        },
+      },
+      { new: true }
+    ).lean();
+    return stripDoc(updated);
+  }
+
+  const state = readLocalState();
+  let updated = null;
+  state.transactions = state.transactions.map((t) => {
+    if (t.id === safeId) {
+      if (t.status === 'paid') {
+        updated = t;
+        return t;
+      }
+      updated = {
+        ...t,
+        status: 'awaiting_approval',
+        paymentId: paymentId ? String(paymentId) : t.paymentId,
+        verifiedSource: String(verifiedSource || 'checkout'),
+        rejectionReason: '',
+      };
+      return updated;
+    }
+    return t;
+  });
+  if (updated) writeLocalState(state);
+  return updated;
+}
+
+export async function findLatestTransactionByInvoice(schoolId, invoiceId, statuses = null) {
+  const safeSchoolId = String(schoolId || '').trim();
+  const safeInvoiceId = String(invoiceId || '').trim();
+  if (!safeSchoolId || !safeInvoiceId) return null;
+  const statusList = Array.isArray(statuses) && statuses.length > 0 ? statuses : null;
+
+  if (isMongoReady()) {
+    const query = {
+      schoolId: safeSchoolId,
+      invoiceId: safeInvoiceId,
+      ...(statusList ? { status: { $in: statusList } } : {}),
+    };
+    return stripDoc(
+      await PaymentTransactionModel.findOne(query).sort({ createdAtIso: -1 }).lean()
+    );
+  }
+
+  const state = readLocalState();
+  const matches = state.transactions
+    .filter(
+      (t) =>
+        t.schoolId === safeSchoolId &&
+        t.invoiceId === safeInvoiceId &&
+        (!statusList || statusList.includes(t.status))
+    )
+    .sort((a, b) => String(b.createdAtIso || '').localeCompare(String(a.createdAtIso || '')));
+  return matches[0] || null;
+}
+
+export async function markTransactionPaid(
+  id,
+  { paymentId = '', verifiedSource = 'checkout', approvedBy = '' } = {}
+) {
   const safeId = String(id || '').trim();
   if (!safeId) return null;
   const paidAtIso = new Date().toISOString();
@@ -162,6 +252,7 @@ export async function markTransactionPaid(id, { paymentId = '', verifiedSource =
           status: 'paid',
           ...(paymentId ? { paymentId: String(paymentId) } : {}),
           verifiedSource: String(verifiedSource || 'checkout'),
+          ...(approvedBy ? { approvedBy: String(approvedBy), approvedAtIso: paidAtIso } : {}),
           paidAtIso,
         },
       },
@@ -179,6 +270,8 @@ export async function markTransactionPaid(id, { paymentId = '', verifiedSource =
         status: 'paid',
         paymentId: paymentId ? String(paymentId) : t.paymentId,
         verifiedSource: String(verifiedSource || 'checkout'),
+        approvedBy: approvedBy ? String(approvedBy) : t.approvedBy || '',
+        approvedAtIso: approvedBy ? paidAtIso : t.approvedAtIso || '',
         paidAtIso: t.paidAtIso || paidAtIso,
       };
       return updated;
@@ -186,6 +279,71 @@ export async function markTransactionPaid(id, { paymentId = '', verifiedSource =
     return t;
   });
   writeLocalState(state);
+  return updated;
+}
+
+export async function markTransactionPaidByInvoice(
+  schoolId,
+  invoiceId,
+  { approvedBy = '', verifiedSource = 'accounts_approved_razorpay' } = {}
+) {
+  const tx = await findLatestTransactionByInvoice(schoolId, invoiceId, ['awaiting_approval']);
+  if (!tx) return null;
+  return markTransactionPaid(tx.id, {
+    paymentId: tx.paymentId,
+    verifiedSource: tx.verifiedSource ? `${tx.verifiedSource}->${verifiedSource}` : verifiedSource,
+    approvedBy,
+  });
+}
+
+export async function markTransactionRejectedByInvoice(
+  schoolId,
+  invoiceId,
+  { reason = '', rejectedBy = '' } = {}
+) {
+  const safeSchoolId = String(schoolId || '').trim();
+  const safeInvoiceId = String(invoiceId || '').trim();
+  if (!safeSchoolId || !safeInvoiceId) return null;
+  const rejectedAtIso = new Date().toISOString();
+  const safeReason = String(reason || '').trim();
+  const safeActor = String(rejectedBy || 'Accounts Desk').trim();
+
+  if (isMongoReady()) {
+    const updated = await PaymentTransactionModel.findOneAndUpdate(
+      { schoolId: safeSchoolId, invoiceId: safeInvoiceId, status: 'awaiting_approval' },
+      {
+        $set: {
+          status: 'rejected',
+          rejectedBy: safeActor,
+          rejectedAtIso,
+          rejectionReason: safeReason,
+        },
+      },
+      { new: true }
+    ).lean();
+    return stripDoc(updated);
+  }
+
+  const state = readLocalState();
+  let updated = null;
+  state.transactions = state.transactions.map((t) => {
+    if (
+      t.schoolId === safeSchoolId &&
+      t.invoiceId === safeInvoiceId &&
+      t.status === 'awaiting_approval'
+    ) {
+      updated = {
+        ...t,
+        status: 'rejected',
+        rejectedBy: safeActor,
+        rejectedAtIso,
+        rejectionReason: safeReason,
+      };
+      return updated;
+    }
+    return t;
+  });
+  if (updated) writeLocalState(state);
   return updated;
 }
 
