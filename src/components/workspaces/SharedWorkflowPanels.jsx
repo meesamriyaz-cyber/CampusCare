@@ -385,6 +385,34 @@ export function ReceiptModal({ invoice, school, onClose }) {
           </span>
         </div>
 
+        {(invoice.verifiedBy || invoice.submittedBy || (Array.isArray(invoice.auditTrail) && invoice.auditTrail.length > 0)) && (
+          <div className="rounded-lg border border-light-outline-variant dark:border-dark-outline-variant p-gutter-sm flex flex-col gap-1">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-light-on-surface-variant">
+              Payment Audit Trail
+            </span>
+            {invoice.submittedBy && (
+              <p className="font-body text-[12px] text-light-on-surface-variant">
+                Submitted by <strong className="text-light-on-surface dark:text-dark-on-surface">{invoice.submittedBy}</strong>
+              </p>
+            )}
+            {invoice.verifiedBy && (
+              <p className="font-body text-[12px] text-light-on-surface-variant">
+                Verified by <strong className="text-light-on-surface dark:text-dark-on-surface">{invoice.verifiedBy}</strong>
+              </p>
+            )}
+            {Array.isArray(invoice.auditTrail) && invoice.auditTrail.length > 0 && (
+              <div className="flex flex-col gap-0.5 pt-1 border-t border-light-outline-variant/60">
+                {invoice.auditTrail.slice(-4).map((ev, idx) => (
+                  <p key={idx} className="font-mono text-[10px] text-light-on-surface-variant tabular-nums">
+                    {String(ev.action || '').replace(/_/g, ' ')} · {ev.actorName || ev.actorRole || 'System'}
+                    {ev.paymentRef ? ` · ${ev.paymentRef}` : ''}
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-1">
           <span className="font-mono text-mono-sm text-success">Verified · Settled</span>
           <div className="no-print flex items-center gap-gutter-sm">

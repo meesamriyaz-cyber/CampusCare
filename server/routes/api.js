@@ -1107,7 +1107,7 @@ router.post(
   '/invoices/:id/submit-utr',
   requireAuth,
   requireSchoolTenant,
-  requireRoles('parent', 'student'),
+  requireRoles('parent'),
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     const auth = getEffectiveAuth(req);
@@ -1124,12 +1124,24 @@ router.post(
     const ownedSnap = await getWorkspaceSnapshot(req.auth.schoolId, auth);
     const ownsInvoice = (ownedSnap?.invoices || []).some((i) => i.id === inv.id);
     if (!ownsInvoice) {
-      return res.status(403).json({ error: 'You can only submit payment references for your own fee challans.' });
+      return res.status(403).json({ error: 'You can only submit payment references for your linked child.' });
     }
     if (inv.status === 'Paid') {
-      return res.status(400).json({ error: 'This fee challan is already marked Paid.' });
+      return res.status(400).json({ error: 'This fee challan is already verified and Paid.' });
     }
-    await submitInvoicePaymentRefInDb(req.auth.schoolId, inv.id, paymentRef);
+    if (inv.status === 'Pending Verification') {
+      return res.status(400).json({
+        error: 'A UTR reference is already awaiting Accounts verification for this challan.',
+      });
+    }
+    const submitted = await submitInvoicePaymentRefInDb(req.auth.schoolId, inv.id, paymentRef, {
+      id: auth.userId || '',
+      name: auth.name || 'Parent',
+      role: auth.role,
+    });
+    if (!submitted) {
+      return res.status(400).json({ error: 'Unable to submit UTR reference for this challan.' });
+    }
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1165,11 +1177,17 @@ router.post(
   requireRoles('admin', 'finance'),
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
+    const auth = getEffectiveAuth(req);
     const allowedModes = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
     const requestedMode = cleanString(req.body?.paymentMode, 24);
     const paymentMode = allowedModes.includes(requestedMode) ? requestedMode : 'UPI';
-    await markInvoicePaidInDb(req.auth.schoolId, req.params.id, paymentMode);
-    res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
+    const paymentRef = cleanString(req.body?.paymentRef, 80);
+    await markInvoicePaidInDb(req.auth.schoolId, req.params.id, paymentMode, paymentRef, {
+      id: auth.userId || '',
+      name: auth.name || auth.role,
+      role: auth.role,
+    });
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
 
@@ -1180,12 +1198,17 @@ router.post(
   requireRoles('admin', 'finance'),
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
+    const auth = getEffectiveAuth(req);
     const reason = cleanString(req.body?.reason, 200);
-    const updated = await rejectInvoiceUtrInDb(req.auth.schoolId, req.params.id, reason);
+    const updated = await rejectInvoiceUtrInDb(req.auth.schoolId, req.params.id, reason, {
+      id: auth.userId || '',
+      name: auth.name || auth.role,
+      role: auth.role,
+    });
     if (!updated) {
       return res.status(400).json({ error: 'Only invoices awaiting UTR verification can be rejected.' });
     }
-    res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
+    res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
 

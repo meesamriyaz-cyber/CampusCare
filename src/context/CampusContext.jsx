@@ -1460,19 +1460,8 @@ export function CampusProvider({ children }) {
         method: 'POST',
         body: JSON.stringify(studentId ? { studentId } : {}),
       }),
-    (prev, studentId) => {
-      const todayShort = formatShortDateLabel();
-      return {
-        ...prev,
-        students: prev.students.map((s) =>
-          !studentId || s.id === studentId
-            ? { ...s, excursionFeePaid: true, excursionFeePaidAt: todayShort }
-            : s
-        ),
-        parentLabFeePaid: true,
-      };
-    },
-    'Science practical & excursion fee (₹1,450) paid via UPI and receipt recorded.'
+    null,
+    'Excursion fee challan (₹1,450) issued as Due. Pay online or submit UTR for Accounts verification.'
   );
 
   const signParentSlipMutation = createWorkspaceMutation(

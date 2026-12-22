@@ -28,6 +28,7 @@ export function FeesView() {
   } = useCampus();
 
   const isViewer = role === 'student' || role === 'parent';
+  const isParentPayer = role === 'parent';
   const [composerOpen, setComposerOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkSection, setBulkSection] = useState('all');
@@ -642,7 +643,11 @@ export function FeesView() {
                   ) : isViewer ? (
                     inv.status === 'Pending Verification' ? (
                       <span className="font-mono text-mono-sm text-light-primary">
-                        Under review
+                        Under review · awaiting Accounts
+                      </span>
+                    ) : !isParentPayer ? (
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        Paid by parent/guardian
                       </span>
                     ) : (
                       <div className="flex flex-wrap items-center gap-gutter-xs w-full">
@@ -829,7 +834,11 @@ export function FeesView() {
                       ) : isViewer ? (
                         inv.status === 'Pending Verification' ? (
                           <span className="font-mono text-mono-sm text-light-primary">
-                            Under review
+                            Under review · awaiting Accounts
+                          </span>
+                        ) : !isParentPayer ? (
+                          <span className="font-body text-body-sm text-light-on-surface-variant">
+                            Paid by parent/guardian
                           </span>
                         ) : (
                           <div className="inline-flex items-center gap-gutter-xs">

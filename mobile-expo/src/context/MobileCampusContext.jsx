@@ -525,7 +525,7 @@ export function MobileCampusProvider({ children }) {
             token: tokenRef.current,
             body: studentId ? { studentId } : {},
           }),
-        'Lab & excursion fee paid.'
+        'Excursion fee challan issued as Due. Complete payment in Fees.'
       ),
     signExcursionSlip: (studentId) =>
       runMutation(
