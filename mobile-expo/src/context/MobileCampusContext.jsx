@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { useColorScheme } from 'react-native';
 import { AI_CHAT_ENV_ENABLED, buildWsUrl } from '../config';
 import { apiRequest } from '../lib/api';
+import { isMobileModuleActive } from '../lib/modules';
 import { startMobileRazorpayPayment } from '../lib/payments';
 import { getTodayIsoDate } from '../lib/format';
 import {
@@ -350,7 +351,7 @@ export function MobileCampusProvider({ children }) {
     showToast,
     wsConnected,
     lastWsEvent,
-    aiChatEnabled,
+    aiChatEnabled: aiChatEnabled && (!activeSchool || isMobileModuleActive(activeSchool, 'aiChat')),
     todayIso: snapshot?.todayIso || getTodayIsoDate(),
     students: snapshot?.students || [],
     schoolUsers: snapshot?.schoolUsers || [],

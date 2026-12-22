@@ -98,6 +98,12 @@ const SchoolSchema = new Schema(
     modules: {
       paymentsEnabled: { type: Boolean, default: true },
       accountingEnabled: { type: Boolean, default: true },
+      aiChatEnabled: { type: Boolean, default: true },
+      transportEnabled: { type: Boolean, default: false },
+    },
+    moduleEntitlements: {
+      type: Schema.Types.Mixed,
+      default: () => ({}),
     },
     gstProfile: {
       gstin: { type: String, default: '' },

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { isSchoolModuleActive } from '../../data/moduleCatalog';
 
 const STARTER_PROMPTS = [
   'How do I submit the morning roll?',
@@ -13,7 +14,13 @@ const INITIAL_MESSAGE = {
   text: 'Hi! Ask me how to navigate CampusCare—attendance rolls, timetables, bulk fee challans, report cards, care passes, or parent workflows.',
 };
 
-export function SupportChatWidget({ currentView = '', userRole = '' }) {
+export function SupportChatWidget({
+  currentView = '',
+  userRole = '',
+  authenticated = false,
+  activeSchool = null,
+  apiRequest = null,
+}) {
   const envEnabled =
     String(import.meta.env.VITE_ENABLE_AI_CHAT ?? 'true').trim().toLowerCase() !== 'false';
 
@@ -54,7 +61,11 @@ export function SupportChatWidget({ currentView = '', userRole = '' }) {
     }
   }, [open, messages, loading]);
 
-  if (!enabled) return null;
+  const moduleAllowed =
+    authenticated &&
+    (userRole === 'saas_admin' || isSchoolModuleActive(activeSchool, 'aiChat'));
+
+  if (!enabled || !moduleAllowed) return null;
 
   const sendMessage = async (rawText) => {
     const trimmed = String(rawText || '').trim();
@@ -67,23 +78,36 @@ export function SupportChatWidget({ currentView = '', userRole = '' }) {
     setInput('');
     setLoading(true);
 
-    try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: trimmed,
-          messages: nextHistory.slice(-10).map((m) => ({
-            role: m.role,
-            text: m.text,
-          })),
-          currentView,
-          userRole,
-        }),
-      });
+    const payload = {
+      message: trimmed,
+      messages: nextHistory.slice(-10).map((m) => ({
+        role: m.role,
+        text: m.text,
+      })),
+      currentView,
+      userRole,
+    };
 
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data?.reply) {
+    try {
+      let data;
+      if (typeof apiRequest === 'function') {
+        data = await apiRequest('/api/chat', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data?.error || 'Unable to get a reply right now. Please try again.');
+        }
+      }
+
+      if (!data?.reply) {
         setError(data?.error || 'Unable to get a reply right now. Please try again.');
         return;
       }
@@ -92,8 +116,8 @@ export function SupportChatWidget({ currentView = '', userRole = '' }) {
         ...prev,
         { id: `a-${Date.now()}`, role: 'assistant', text: data.reply },
       ]);
-    } catch {
-      setError('Network error while contacting the help assistant.');
+    } catch (err) {
+      setError(err?.message || 'Network error while contacting the help assistant.');
     } finally {
       setLoading(false);
     }

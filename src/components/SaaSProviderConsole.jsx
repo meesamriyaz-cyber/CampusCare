@@ -5,6 +5,7 @@ import {
   PLAN_CATALOG,
   THEME_PRESETS,
 } from '../data/campusData';
+import { createDefaultEntitlements, MODULE_CATALOG } from '../data/moduleCatalog';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
 
@@ -36,6 +37,7 @@ const EMPTY_ONBOARD_FORM = {
     renewalDate: 'Dec 2027',
     seatLimit: 1500,
   },
+  moduleEntitlements: createDefaultEntitlements(),
 };
 
 export function SaaSProviderConsole() {
@@ -103,6 +105,10 @@ export function SaaSProviderConsole() {
       schoolAdminEmail: school.schoolAdminEmail,
       branding: { ...school.branding },
       billing: { ...school.billing },
+      moduleEntitlements: {
+        ...createDefaultEntitlements(),
+        ...(school.moduleEntitlements || {}),
+      },
     });
   };
 
@@ -316,7 +322,7 @@ export function SaaSProviderConsole() {
               {formatINR(summary.mrrINR)} / mo
             </p>
             <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-              {summary.subscriptionCount} recurring school plans
+              Base {formatINR(summary.baseMrrINR ?? summary.mrrINR)} + Add-ons {formatINR(summary.addonMrrINR || 0)}
             </span>
           </article>
 
@@ -911,6 +917,42 @@ export function SaaSProviderConsole() {
                     </select>
                   </label>
 
+                  {activePreview.billing?.planType !== 'one_time' && (
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        Billing cycle
+                      </span>
+                      <select
+                        value={
+                          activePreview.billing?.billingCycle === 'monthly'
+                            ? 'monthly'
+                            : 'annual'
+                        }
+                        onChange={(e) => {
+                          const billingCycle = e.target.value;
+                          setPreviewTarget((prev) => ({
+                            ...prev,
+                            billing: {
+                              ...prev.billing,
+                              billingCycle,
+                              renewalDate:
+                                billingCycle === 'monthly'
+                                  ? 'Monthly Auto-Renew'
+                                  : prev.billing?.renewalDate === 'Monthly Auto-Renew' ||
+                                      prev.billing?.renewalDate === 'Perpetual License'
+                                    ? 'Oct 2027'
+                                    : prev.billing?.renewalDate || 'Oct 2027',
+                            },
+                          }));
+                        }}
+                        className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                      >
+                        <option value="monthly">Monthly</option>
+                        <option value="annual">Annual</option>
+                      </select>
+                    </label>
+                  )}
+
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-body text-body-sm text-light-on-surface-variant">
                       Amount (INR)
@@ -966,6 +1008,133 @@ export function SaaSProviderConsole() {
                       <option value="Suspended">Suspended</option>
                     </select>
                   </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Renewal / license note
+                    </span>
+                    <input
+                      type="text"
+                      value={activePreview.billing?.renewalDate || ''}
+                      placeholder={
+                        activePreview.billing?.planType === 'one_time'
+                          ? 'Perpetual License'
+                          : 'e.g. Oct 2027'
+                      }
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, renewalDate: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Paid Add-On Modules Licensing & Extra Charges */}
+              <div className="pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm">
+                <div className="flex items-center justify-between gap-gutter-xs">
+                  <span className="font-body text-label-md text-light-on-surface dark:text-dark-on-surface">
+                    Paid Add-On Modules (Core App included in base plan)
+                  </span>
+                  <span className="font-mono text-[11px] text-light-on-surface-variant">
+                    Tenant Entitlements
+                  </span>
+                </div>
+                <div className="flex flex-col gap-gutter-xs">
+                  {MODULE_CATALOG.map((meta) => {
+                    const ent =
+                      activePreview.moduleEntitlements?.[meta.id] || {
+                        licensed: false,
+                        priceINR: meta.defaultPriceINR,
+                        billingCycle: meta.defaultCycle,
+                      };
+                    const comingSoon = meta.status === 'coming_soon';
+                    return (
+                      <div
+                        key={meta.id}
+                        className="rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-sm flex flex-col gap-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-gutter-sm">
+                          <label className="inline-flex items-center gap-gutter-xs cursor-pointer">
+                            <input
+                              type="checkbox"
+                              disabled={comingSoon}
+                              checked={!comingSoon && Boolean(ent.licensed)}
+                              onChange={(e) =>
+                                setPreviewTarget((prev) => ({
+                                  ...prev,
+                                  moduleEntitlements: {
+                                    ...createDefaultEntitlements(),
+                                    ...(prev.moduleEntitlements || {}),
+                                    [meta.id]: {
+                                      ...ent,
+                                      licensed: e.target.checked,
+                                    },
+                                  },
+                                }))
+                              }
+                              className="accent-light-primary"
+                            />
+                            <span className="font-body text-label-md text-light-on-surface dark:text-dark-on-surface">
+                              {meta.name}
+                            </span>
+                          </label>
+                          <span className="font-mono text-[11px] text-light-on-surface-variant">
+                            {comingSoon ? 'Roadmap' : ent.licensed ? 'Licensed' : 'Locked'}
+                          </span>
+                        </div>
+                        {!comingSoon && (
+                          <div className="grid grid-cols-2 gap-gutter-xs">
+                            <input
+                              type="number"
+                              min="0"
+                              aria-label={`${meta.name} extra charge INR`}
+                              value={ent.priceINR}
+                              onChange={(e) =>
+                                setPreviewTarget((prev) => ({
+                                  ...prev,
+                                  moduleEntitlements: {
+                                    ...createDefaultEntitlements(),
+                                    ...(prev.moduleEntitlements || {}),
+                                    [meta.id]: {
+                                      ...ent,
+                                      priceINR: Math.max(0, Number(e.target.value) || 0),
+                                    },
+                                  },
+                                }))
+                              }
+                              className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 font-mono text-[11px] tabular-nums"
+                            />
+                            <select
+                              aria-label={`${meta.name} billing cycle`}
+                              value={ent.billingCycle}
+                              onChange={(e) =>
+                                setPreviewTarget((prev) => ({
+                                  ...prev,
+                                  moduleEntitlements: {
+                                    ...createDefaultEntitlements(),
+                                    ...(prev.moduleEntitlements || {}),
+                                    [meta.id]: {
+                                      ...ent,
+                                      billingCycle: e.target.value,
+                                    },
+                                  },
+                                }))
+                              }
+                              className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 font-body text-[11px]"
+                            >
+                              <option value="monthly">₹/mo</option>
+                              <option value="annual">₹/yr</option>
+                              <option value="one_time">One-time</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

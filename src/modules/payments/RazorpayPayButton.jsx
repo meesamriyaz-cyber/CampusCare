@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useCampus } from '../../context/CampusContext';
+import { isSchoolModuleActive } from '../../data/moduleCatalog';
 
 let razorpayScriptPromise = null;
 
@@ -27,9 +28,7 @@ export function RazorpayPayButton({ invoice, className = '', label = 'Pay online
   const { activeSchool, apiRequest, syncSnapshotCaches, showToast } = useCampus();
   const [loading, setLoading] = useState(false);
 
-  const envEnabled = String(import.meta.env.VITE_ENABLE_PAYMENTS ?? 'true').toLowerCase() !== 'false';
-  const schoolEnabled = activeSchool?.modules?.paymentsEnabled !== false;
-  if (!envEnabled || !schoolEnabled || !invoice || invoice.status === 'Paid') {
+  if (!isSchoolModuleActive(activeSchool, 'payments') || !invoice || invoice.status === 'Paid') {
     return null;
   }
 

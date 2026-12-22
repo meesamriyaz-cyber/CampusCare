@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useMobileCampus } from '../../src/context/MobileCampusContext';
+import { isMobileModuleActive } from '../../src/lib/modules';
 import {
   ActionButton,
   Badge,
@@ -664,7 +665,7 @@ export default function FeesScreen() {
                   {/* Parent / Student Online Razorpay + UTR Submit */}
                   {isViewer && !isPaid ? (
                     <View style={{ gap: 8 }}>
-                      {activeSchool?.modules?.paymentsEnabled !== false &&
+                      {isMobileModuleActive(activeSchool, 'payments') &&
                       typeof payInvoiceOnline === 'function' ? (
                         <ActionButton
                           label="Pay online (Razorpay)"

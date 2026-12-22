@@ -17,7 +17,7 @@ import { SupportChatWidget } from './modules/ai-chat'; // [AI_CHAT_MODULE]
 import { AccountingSuiteView } from './modules/accounting'; // [ACCOUNTING_MODULE]
 
 function WorkspaceRouter() {
-  const { view, role, realm, authenticated, toast } = useCampus();
+  const { view, role, realm, authenticated, activeSchool, apiRequest, toast } = useCampus();
 
   const renderView = () => {
     switch (view) {
@@ -71,7 +71,13 @@ function WorkspaceRouter() {
           <span className="break-words">{toast.text}</span>
         </div>
       )}
-      <SupportChatWidget currentView={view} userRole={authenticated ? role : ''} /> {/* [AI_CHAT_MODULE] */}
+      <SupportChatWidget
+        currentView={view}
+        userRole={authenticated ? role : ''}
+        authenticated={authenticated}
+        activeSchool={activeSchool}
+        apiRequest={apiRequest}
+      /> {/* [AI_CHAT_MODULE] */}
     </>
   );
 }

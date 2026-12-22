@@ -1,5 +1,8 @@
 import { GoogleGenAI } from '@google/genai';
 import express from 'express';
+import { verifySessionToken } from '../../auth.js';
+import { findSchoolUserById, getSchoolRecord } from '../../db.js';
+import { isSchoolModuleActive } from '../moduleRegistry.js';
 
 const MODEL_NAME = (process.env.GEMINI_MODEL || '').trim() || 'gemini-helium';
 const MAX_MESSAGES = 12;
@@ -45,6 +48,7 @@ const VALID_VIEWS = new Set([
   'gradebook',
   'timetable',
   'fees',
+  'accounting',
   'care',
   'messages',
   'settings',
@@ -123,6 +127,34 @@ export function createAiChatRouter() {
       });
     }
 
+    const authHeader = req.get('authorization') || '';
+    const tokenMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const verified = tokenMatch ? verifySessionToken(tokenMatch[1]) : null;
+
+    if (!verified) {
+      return res.status(401).json({
+        error: 'Please sign in to your school workspace to use the AI Help Assistant.',
+      });
+    }
+
+    if (verified.role !== 'saas_admin') {
+      const school = await getSchoolRecord(verified.schoolId);
+      if (!school || (school.billing?.status || school.status) === 'Suspended') {
+        return res.status(403).json({
+          error: 'School workspace is suspended or unavailable.',
+        });
+      }
+      const user = await findSchoolUserById(verified.schoolId, verified.userId);
+      if (!user || user.status === 'Disabled') {
+        return res.status(401).json({ error: 'User account is disabled or removed.' });
+      }
+      if (!isSchoolModuleActive(school, 'aiChat')) {
+        return res.status(403).json({
+          error: 'AI Help Assistant add-on is not enabled for this school.',
+        });
+      }
+    }
+
     const ai = getGeminiClient();
     if (!ai) {
       return res.status(503).json({
@@ -135,7 +167,7 @@ export function createAiChatRouter() {
       return res.status(400).json({ error: 'Please enter a message to send.' });
     }
 
-    const roleHint = VALID_ROLES.has(req.body?.userRole) ? req.body.userRole : '';
+    const roleHint = VALID_ROLES.has(verified.role) ? verified.role : '';
     const viewHint = VALID_VIEWS.has(req.body?.currentView) ? req.body.currentView : '';
     const contextSuffix =
       roleHint || viewHint

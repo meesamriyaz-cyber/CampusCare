@@ -1,4 +1,5 @@
 import { getSchoolRecord } from '../../db.js';
+import { isSchoolModuleActive } from '../moduleRegistry.js';
 import { registerOnPaymentVerified } from '../payments/paymentBridge.js';
 import { createAccountingRouter } from './accountingRouter.js';
 import {
@@ -21,7 +22,7 @@ function attachPaymentAutoPostingBridge() {
   registerOnPaymentVerified(async (event) => {
     try {
       const school = await getSchoolRecord(event.schoolId);
-      if (school?.modules?.accountingEnabled === false) return;
+      if (!isSchoolModuleActive(school, 'accounting')) return;
 
       const ledger = await getSchoolLedger(event.schoolId);
       const ref = String(event.paymentId || event.orderId || event.invoiceCode || '');

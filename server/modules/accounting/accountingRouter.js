@@ -4,7 +4,11 @@ import {
   requireRoles,
   requireSchoolTenant,
 } from '../../auth.js';
-import { getSchoolRecord } from '../../db.js';
+import { findSchoolUserById, getSchoolRecord } from '../../db.js';
+import {
+  isSchoolModuleActive,
+  isSchoolModuleLicensed,
+} from '../moduleRegistry.js';
 import { listTransactionsBySchool } from '../payments/paymentStore.js';
 import {
   getSchoolLedger,
@@ -30,13 +34,27 @@ function cleanStr(val, max = 120) {
 }
 
 function isSchoolAccountingEnabled(school) {
-  return school?.modules?.accountingEnabled !== false;
+  return isSchoolModuleActive(school, 'accounting');
 }
 
 async function ensureAccountingAccess(req, res, next) {
   try {
     const school = await getSchoolRecord(req.auth.schoolId);
     if (!school) return res.status(404).json({ error: 'School not found.' });
+    if ((school.billing?.status || school.status) === 'Suspended') {
+      return res.status(403).json({
+        error: 'School workspace is suspended. Contact CampusCare SaaS support.',
+      });
+    }
+    const user = await findSchoolUserById(req.auth.schoolId, req.auth.userId);
+    if (!user || user.status === 'Disabled') {
+      return res.status(401).json({ error: 'User account is disabled or removed.' });
+    }
+    if (!isSchoolModuleLicensed(school, 'accounting')) {
+      return res.status(403).json({
+        error: 'Accounting & GST add-on is not licensed for this school. Contact CampusCare SaaS.',
+      });
+    }
     if (!isSchoolAccountingEnabled(school)) {
       return res.status(403).json({ error: 'Accounting & GST module is disabled for this school.' });
     }
@@ -56,6 +74,7 @@ export function createAccountingRouter() {
       const school = await getSchoolRecord(req.auth.schoolId);
       res.json({
         enabled: true,
+        licensed: isSchoolModuleLicensed(school, 'accounting'),
         schoolEnabled: isSchoolAccountingEnabled(school),
         gstProfile: school?.gstProfile || {},
         states: INDIAN_STATES,

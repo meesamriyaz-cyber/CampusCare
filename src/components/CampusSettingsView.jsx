@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { formatINR, ROLE_META } from '../data/campusData';
+import { isSchoolModuleLicensed, MODULE_CATALOG } from '../data/moduleCatalog';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
 
@@ -24,6 +25,8 @@ export function CampusSettingsView() {
     modules: {
       paymentsEnabled: school?.modules?.paymentsEnabled !== false,
       accountingEnabled: school?.modules?.accountingEnabled !== false,
+      aiChatEnabled: school?.modules?.aiChatEnabled !== false,
+      transportEnabled: Boolean(school?.modules?.transportEnabled),
     },
     gstProfile: {
       gstin: school?.gstProfile?.gstin || '',
@@ -320,69 +323,76 @@ export function CampusSettingsView() {
             </div>
 
             <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              <div className="pb-gutter-sm flex items-center justify-between gap-gutter-md">
-                <div>
-                  <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                    Razorpay Online Payments
-                  </p>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Web checkout &amp; Expo Android payment links (test mode keys via server .env)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={draft.modules?.paymentsEnabled !== false}
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      modules: {
-                        ...prev.modules,
-                        paymentsEnabled: prev.modules?.paymentsEnabled === false,
-                      },
-                    }))
-                  }
-                  className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 cursor-pointer ${
-                    draft.modules?.paymentsEnabled !== false
-                      ? 'bg-light-primary dark:bg-dark-primary justify-end'
-                      : 'bg-light-outline-variant dark:bg-dark-outline-variant justify-start'
-                  }`}
-                >
-                  <span className="w-5 h-5 rounded-full bg-light-surface-container-lowest" />
-                </button>
-              </div>
-
-              <div className="py-gutter-sm flex items-center justify-between gap-gutter-md">
-                <div>
-                  <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                    Enterprise Accounting &amp; GST Suite
-                  </p>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Double-entry ledger, payroll, fixed assets, GSTR-1, GSTR-3B &amp; GSTR-2B recon
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={draft.modules?.accountingEnabled !== false}
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      modules: {
-                        ...prev.modules,
-                        accountingEnabled: prev.modules?.accountingEnabled === false,
-                      },
-                    }))
-                  }
-                  className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 cursor-pointer ${
-                    draft.modules?.accountingEnabled !== false
-                      ? 'bg-light-primary dark:bg-dark-primary justify-end'
-                      : 'bg-light-outline-variant dark:bg-dark-outline-variant justify-start'
-                  }`}
-                >
-                  <span className="w-5 h-5 rounded-full bg-light-surface-container-lowest" />
-                </button>
-              </div>
+              {MODULE_CATALOG.map((meta, idx) => {
+                const toggleKey = `${meta.id}Enabled`;
+                const licensed = isSchoolModuleLicensed(activeSchool, meta.id);
+                const comingSoon = meta.status === 'coming_soon';
+                const ent = activeSchool?.moduleEntitlements?.[meta.id];
+                const priceINR = ent?.priceINR ?? meta.defaultPriceINR;
+                const cycleSuffix =
+                  ent?.billingCycle === 'annual'
+                    ? '/yr'
+                    : ent?.billingCycle === 'one_time'
+                      ? ' one-time'
+                      : '/mo';
+                const checked = licensed && draft.modules?.[toggleKey] !== false;
+                return (
+                  <div
+                    key={meta.id}
+                    className={`${idx === 0 ? 'pb-gutter-sm' : 'py-gutter-sm'} flex items-center justify-between gap-gutter-md`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface flex flex-wrap items-center gap-gutter-xs">
+                        <span>{meta.name}</span>
+                        <span
+                          className={`px-gutter-xs py-0.5 rounded-full font-mono text-[10px] ${
+                            comingSoon
+                              ? 'bg-light-surface-container text-light-on-surface-variant'
+                              : licensed
+                                ? 'bg-success-container text-on-success-container'
+                                : 'bg-warning-container text-on-warning-container'
+                          }`}
+                        >
+                          {comingSoon
+                            ? 'Coming Soon'
+                            : licensed
+                              ? 'Licensed'
+                              : `Add-On · ${formatINR(priceINR)}${cycleSuffix}`}
+                        </span>
+                      </p>
+                      <p className="font-body text-body-sm text-light-on-surface-variant">
+                        {comingSoon || !licensed
+                          ? `${meta.description} Contact CampusCare SaaS Admin to activate.`
+                          : meta.description}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      disabled={!licensed || comingSoon}
+                      aria-checked={checked}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          modules: {
+                            ...prev.modules,
+                            [toggleKey]: prev.modules?.[toggleKey] === false,
+                          },
+                        }))
+                      }
+                      className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                        !licensed || comingSoon ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
+                        checked
+                          ? 'bg-light-primary dark:bg-dark-primary justify-end'
+                          : 'bg-light-outline-variant dark:bg-dark-outline-variant justify-start'
+                      }`}
+                    >
+                      <span className="w-5 h-5 rounded-full bg-light-surface-container-lowest" />
+                    </button>
+                  </div>
+                );
+              })}
 
               <div className="pt-gutter-sm grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
                 <label className="flex flex-col gap-1">

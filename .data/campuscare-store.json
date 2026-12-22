@@ -75,7 +75,9 @@
       "adminPasscodeHash": "",
       "modules": {
         "paymentsEnabled": true,
-        "accountingEnabled": true
+        "accountingEnabled": true,
+        "aiChatEnabled": true,
+        "transportEnabled": false
       },
       "gstProfile": {
         "gstin": "",
@@ -84,6 +86,28 @@
         "fiscalYearStart": "04",
         "defaultEduSac": "9992",
         "tuitionExempt": true
+      },
+      "moduleEntitlements": {
+        "payments": {
+          "licensed": true,
+          "priceINR": 2000,
+          "billingCycle": "monthly"
+        },
+        "accounting": {
+          "licensed": true,
+          "priceINR": 4500,
+          "billingCycle": "monthly"
+        },
+        "aiChat": {
+          "licensed": true,
+          "priceINR": 1000,
+          "billingCycle": "monthly"
+        },
+        "transport": {
+          "licensed": false,
+          "priceINR": 2500,
+          "billingCycle": "monthly"
+        }
       }
     },
     {
