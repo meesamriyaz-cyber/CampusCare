@@ -618,8 +618,10 @@ export function MobileCampusProvider({ children }) {
       } else {
         await refreshWorkspace(tokenRef.current);
       }
-      if (result?.status === 'paid') {
-        showToast('Online payment verified! Receipt generated.');
+      if (result?.status === 'awaiting_approval') {
+        showToast('Payment captured! Sent to Accounts Desk for approval before receipt & ledger posting.');
+      } else if (result?.status === 'paid') {
+        showToast('Payment approved! Official receipt generated.');
       } else {
         showToast('Returned from payment page. Tap refresh if you completed payment.');
       }

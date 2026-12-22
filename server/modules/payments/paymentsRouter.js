@@ -9,21 +9,20 @@ import {
   getInvoiceByIdInDb,
   getSchoolRecord,
   getWorkspaceSnapshot,
-  markInvoicePaidInDb,
+  submitGatewayPaymentForVerificationInDb,
 } from '../../db.js';
 import {
   isSchoolModuleActive,
   isSchoolModuleLicensed,
 } from '../moduleRegistry.js';
 import { emitToSchool } from '../../wsHub.js';
-import { emitPaymentVerified } from './paymentBridge.js';
 import {
   createTransactionRecord,
   findTransactionByOrderId,
   findTransactionByPaymentLinkId,
   hasWebhookEvent,
   listTransactionsBySchool,
-  markTransactionPaid,
+  markTransactionAwaitingApproval,
   recordWebhookEvent,
 } from './paymentStore.js';
 import {
@@ -71,48 +70,29 @@ async function ensureActivePaymentsTenant(req, res, next) {
   }
 }
 
-async function fulfillVerifiedPayment({ tx, paymentId, source }) {
+async function queuePaymentForAccountsApproval({ tx, paymentId, source }) {
   if (!tx) return null;
-  const alreadyPaid = tx.status === 'paid';
-  const existingInv = await getInvoiceByIdInDb(tx.schoolId, tx.invoiceId);
-  if (existingInv && existingInv.status !== 'Paid') {
-    await markInvoicePaidInDb(
-      tx.schoolId,
-      tx.invoiceId,
-      'Razorpay',
-      paymentId || tx.paymentId,
-      {
-        id: 'razorpay',
-        name: `Razorpay (${source || 'verified'})`,
-        role: 'gateway',
-      }
-    );
-  }
-  const updatedTx = await markTransactionPaid(tx.id, {
-    paymentId: paymentId || tx.paymentId,
-    verifiedSource: source,
-  });
+  // Never regress a payment already approved by Accounts Desk
+  if (tx.status === 'paid') return tx;
 
-  if (!alreadyPaid) {
-    emitToSchool(tx.schoolId, { type: 'workspace:updated', resource: 'invoices' });
-    await emitPaymentVerified({
-      schoolId: tx.schoolId,
-      invoiceId: tx.invoiceId,
-      invoiceCode: tx.invoiceCode || existingInv?.invoiceCode || '',
-      studentId: tx.studentId || existingInv?.studentId || '',
-      studentName: tx.studentName || existingInv?.studentName || '',
-      feeHead: tx.feeHead || existingInv?.feeHead || 'Tuition Fee',
-      hsnSac: tx.hsnSac || existingInv?.hsnSac || '9992',
-      gstRate: Number(tx.gstRate ?? existingInv?.gstRate ?? 0),
-      taxExempt: tx.taxExempt !== false && existingInv?.taxExempt !== false,
-      amountINR: Number(tx.amountINR || existingInv?.amount || 0),
-      paymentId: paymentId || updatedTx?.paymentId || '',
-      orderId: tx.orderId || '',
-      paymentLinkId: tx.paymentLinkId || '',
-      source,
+  const existingInv = await getInvoiceByIdInDb(tx.schoolId, tx.invoiceId);
+  const resolvedRef = paymentId || tx.paymentId || tx.orderId || tx.paymentLinkId || '';
+
+  if (existingInv && existingInv.status !== 'Paid') {
+    await submitGatewayPaymentForVerificationInDb(tx.schoolId, tx.invoiceId, {
+      paymentMode: 'Razorpay',
+      paymentRef: resolvedRef,
+      submittedBy: `Razorpay (${source || 'verified'})`,
+      note: `Online payment captured via Razorpay (${source || 'verified'}). Sent to Accounts Desk for verification before receipt issuance & ledger posting.`,
     });
   }
 
+  const updatedTx = await markTransactionAwaitingApproval(tx.id, {
+    paymentId: resolvedRef,
+    verifiedSource: source,
+  });
+
+  emitToSchool(tx.schoolId, { type: 'workspace:updated', resource: 'invoices' });
   return updatedTx;
 }
 
@@ -142,7 +122,7 @@ async function checkInvoiceAccess(req, invoiceId) {
   }
   if (inv.status === 'Pending Verification') {
     return {
-      error: 'A UTR reference is already awaiting Accounts verification. Wait for approval or rejection before paying online.',
+      error: 'A payment submission is already awaiting Accounts Desk approval for this challan.',
       status: 400,
     };
   }
@@ -213,7 +193,7 @@ export function createPaymentsRawWebhookRouter() {
           tx &&
           ['order.paid', 'payment_link.paid', 'payment.captured'].includes(eventType)
         ) {
-          await fulfillVerifiedPayment({
+          await queuePaymentForAccountsApproval({
             tx,
             paymentId: cleanStr(paymentEntity?.id, 80),
             source: `webhook:${eventType}`,
@@ -439,9 +419,14 @@ export function createPaymentsRouter() {
         return res.status(400).json({ error: 'Invalid Razorpay payment signature.' });
       }
 
-      await fulfillVerifiedPayment({ tx, paymentId, source: 'checkout' });
+      const updatedTx = await queuePaymentForAccountsApproval({ tx, paymentId, source: 'checkout' });
       const snapshot = await getWorkspaceSnapshot(req.auth.schoolId, req.auth);
-      res.json({ ok: true, paymentId, snapshot });
+      res.json({
+        ok: true,
+        status: updatedTx?.status === 'paid' ? 'paid' : 'awaiting_approval',
+        paymentId,
+        snapshot,
+      });
     } catch (err) {
       res.status(500).json({ error: err?.message || 'Payment verification failed.' });
     }
@@ -470,6 +455,10 @@ export function createPaymentsRouter() {
         const snapshot = await getWorkspaceSnapshot(req.auth.schoolId, req.auth);
         return res.json({ status: 'paid', paymentId: tx.paymentId, snapshot });
       }
+      if (tx.status === 'awaiting_approval') {
+        const snapshot = await getWorkspaceSnapshot(req.auth.schoolId, req.auth);
+        return res.json({ status: 'awaiting_approval', paymentId: tx.paymentId, snapshot });
+      }
 
       const live = await fetchRazorpayPaymentLink(linkId);
       const status = cleanStr(live?.status, 30) || 'created';
@@ -479,9 +468,17 @@ export function createPaymentsRouter() {
           cleanStr(live?.payments?.[0]?.payment_id, 80) ||
           cleanStr(live?.payments?.[0]?.id, 80) ||
           linkId;
-        await fulfillVerifiedPayment({ tx, paymentId, source: 'payment_link_poll' });
+        const updatedTx = await queuePaymentForAccountsApproval({
+          tx,
+          paymentId,
+          source: 'payment_link_poll',
+        });
         const snapshot = await getWorkspaceSnapshot(req.auth.schoolId, req.auth);
-        return res.json({ status: 'paid', paymentId, snapshot });
+        return res.json({
+          status: updatedTx?.status === 'paid' ? 'paid' : 'awaiting_approval',
+          paymentId,
+          snapshot,
+        });
       }
 
       return res.json({ status });

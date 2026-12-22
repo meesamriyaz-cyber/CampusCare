@@ -25,8 +25,15 @@ function attachPaymentAutoPostingBridge() {
       if (!isSchoolModuleActive(school, 'accounting')) return;
 
       const ledger = await getSchoolLedger(event.schoolId);
-      const ref = String(event.paymentId || event.orderId || event.invoiceCode || '');
-      if (ref && ledger.vouchers.some((v) => v.reference === ref && v.source === 'razorpay')) {
+      const ref = String(event.paymentId || event.orderId || event.invoiceCode || event.invoiceId || '');
+      if (
+        ref &&
+        ledger.vouchers.some(
+          (v) =>
+            v.reference === ref &&
+            (v.source === 'razorpay' || v.source === 'accounts_approval')
+        )
+      ) {
         return; // Idempotent guard
       }
 
@@ -34,6 +41,18 @@ function attachPaymentAutoPostingBridge() {
       const period = today.slice(0, 7);
       const amountINR = round2(event.amountINR || 0);
       if (amountINR <= 0) return;
+
+      const paymentMode = String(event.paymentMode || 'Razorpay');
+      const isRazorpay = paymentMode === 'Razorpay';
+      const isCash = paymentMode === 'Cash';
+      const debitAccountCode = isRazorpay ? '1030' : isCash ? '1010' : '1020';
+      const debitAccountName = isRazorpay
+        ? 'Razorpay Clearing A/c'
+        : isCash
+          ? 'Cash in Hand'
+          : 'J&K Bank Current A/c';
+      const voucherSource = isRazorpay ? 'razorpay' : 'accounts_approval';
+      const approvedLabel = event.approvedBy ? ` · Approved by ${event.approvedBy}` : '';
 
       const gstRate = event.taxExempt ? 0 : Math.max(0, Number(event.gstRate || 0));
       const schoolState = school?.gstProfile?.stateCode || '01';
@@ -52,7 +71,7 @@ function attachPaymentAutoPostingBridge() {
           : 'Tuition Fees (Exempt SAC 9992)';
 
       const lines = [
-        { accountCode: '1030', accountName: 'Razorpay Clearing A/c', debit: split.total, credit: 0 },
+        { accountCode: debitAccountCode, accountName: debitAccountName, debit: split.total, credit: 0 },
         { accountCode: incomeCode, accountName: incomeName, debit: 0, credit: split.taxable },
       ];
       if (split.cgst > 0) {
@@ -66,12 +85,12 @@ function attachPaymentAutoPostingBridge() {
       }
 
       ledger.vouchers.unshift({
-        id: `vch-rzp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `vch-${isRazorpay ? 'rzp' : 'acc'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         voucherNo: nextVoucherNo(ledger, 'RCPT'),
         type: 'Receipt',
         date: today,
         period,
-        narration: `Online Razorpay receipt — ${event.feeHead || 'Fee'} (${event.invoiceCode || event.studentName})`,
+        narration: `Verified ${paymentMode} receipt — ${event.feeHead || 'Fee'} (${event.invoiceCode || event.studentName})${approvedLabel}`,
         reference: ref,
         partyName: event.studentName || 'Student / Parent',
         partyGstin: '',
@@ -83,7 +102,7 @@ function attachPaymentAutoPostingBridge() {
         cgst: split.cgst,
         sgst: split.sgst,
         igst: split.igst,
-        source: 'razorpay',
+        source: voucherSource,
         lines,
         createdAtIso: new Date().toISOString(),
       });

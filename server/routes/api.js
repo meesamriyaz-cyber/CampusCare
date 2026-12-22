@@ -85,6 +85,11 @@ import {
   emitToSchoolParticipants,
   getOnlineUserIdsForSchool,
 } from '../wsHub.js';
+import { emitPaymentVerified } from '../modules/payments/paymentBridge.js';
+import {
+  markTransactionPaidByInvoice,
+  markTransactionRejectedByInvoice,
+} from '../modules/payments/paymentStore.js';
 
 const router = express.Router();
 
@@ -1172,6 +1177,80 @@ router.post(
   })
 );
 
+async function approveInvoicePayment({ schoolId, invoiceId, requestedMode, requestedRef, auth }) {
+  const existing = await getInvoiceByIdInDb(schoolId, invoiceId);
+  if (!existing) return { error: 'Fee challan not found.', code: 404 };
+  if (existing.status === 'Paid') {
+    return { snapshot: await getWorkspaceSnapshot(schoolId, auth), alreadyPaid: true };
+  }
+
+  const allowedModes = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
+  const isRazorpayPending =
+    existing.status === 'Pending Verification' && existing.paymentMode === 'Razorpay';
+  const effectiveMode = isRazorpayPending
+    ? 'Razorpay'
+    : allowedModes.includes(requestedMode)
+      ? requestedMode
+      : 'UPI';
+  const effectiveRef = requestedRef || existing.paymentRef || '';
+  const approvedBy = auth.name || auth.role || 'Accounts Desk';
+
+  await markInvoicePaidInDb(schoolId, existing.id, effectiveMode, effectiveRef, {
+    id: auth.userId || '',
+    name: approvedBy,
+    role: auth.role,
+  });
+
+  const approvedTx = await markTransactionPaidByInvoice(schoolId, existing.id, {
+    approvedBy,
+    verifiedSource: isRazorpayPending ? 'accounts_approved_razorpay' : 'accounts_manual',
+  });
+
+  await emitPaymentVerified({
+    schoolId,
+    invoiceId: existing.id,
+    invoiceCode: existing.invoiceCode || '',
+    studentId: existing.studentId || '',
+    studentName: existing.studentName || '',
+    feeHead: existing.feeHead || 'Tuition Fee',
+    hsnSac: existing.hsnSac || '9992',
+    gstRate: Number(existing.gstRate ?? 0),
+    taxExempt: existing.taxExempt !== false,
+    amountINR: Number(existing.amount || 0),
+    paymentId: approvedTx?.paymentId || effectiveRef || existing.invoiceCode || existing.id,
+    orderId: approvedTx?.orderId || '',
+    paymentLinkId: approvedTx?.paymentLinkId || '',
+    paymentMode: effectiveMode,
+    approvedBy,
+    source: isRazorpayPending ? 'accounts_approved_razorpay' : 'accounts_approval',
+  });
+
+  emitToSchool(schoolId, { type: 'workspace:updated', resource: 'invoices' });
+  return { snapshot: await getWorkspaceSnapshot(schoolId, auth) };
+}
+
+router.post(
+  '/invoices/:id/approve',
+  requireAuth,
+  requireSchoolTenant,
+  requireRoles('admin', 'finance'),
+  asyncHandler(rejectSuspendedSchool),
+  asyncHandler(async (req, res) => {
+    const auth = getEffectiveAuth(req);
+    const result = await approveInvoicePayment({
+      schoolId: req.auth.schoolId,
+      invoiceId: req.params.id,
+      requestedMode: cleanString(req.body?.paymentMode, 24),
+      requestedRef: cleanString(req.body?.paymentRef, 80),
+      auth,
+    });
+    if (result.error) {
+      return res.status(result.code || 400).json({ error: result.error });
+    }
+    res.json(result.snapshot);
+  })
+);
+
 router.post(
   '/invoices/:id/pay',
   requireAuth,
@@ -1180,17 +1259,17 @@ router.post(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     const auth = getEffectiveAuth(req);
-    const allowedModes = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
-    const requestedMode = cleanString(req.body?.paymentMode, 24);
-    const paymentMode = allowedModes.includes(requestedMode) ? requestedMode : 'UPI';
-    const paymentRef = cleanString(req.body?.paymentRef, 80);
-    await markInvoicePaidInDb(req.auth.schoolId, req.params.id, paymentMode, paymentRef, {
-      id: auth.userId || '',
-      name: auth.name || auth.role,
-      role: auth.role,
+    const result = await approveInvoicePayment({
+      schoolId: req.auth.schoolId,
+      invoiceId: req.params.id,
+      requestedMode: cleanString(req.body?.paymentMode, 24),
+      requestedRef: cleanString(req.body?.paymentRef, 80),
+      auth,
     });
-    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
-    res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
+    if (result.error) {
+      return res.status(result.code || 400).json({ error: result.error });
+    }
+    res.json(result.snapshot);
   })
 );
 
@@ -1209,8 +1288,14 @@ router.post(
       role: auth.role,
     });
     if (!updated) {
-      return res.status(400).json({ error: 'Only invoices awaiting UTR verification can be rejected.' });
+      return res.status(400).json({ error: 'Only invoices awaiting Accounts approval can be rejected.' });
     }
+    await markTransactionRejectedByInvoice(req.auth.schoolId, req.params.id, {
+      reason:
+        reason ||
+        'Payment submission could not be verified by Accounts Desk. Please verify and resubmit.',
+      rejectedBy: auth.name || auth.role || 'Accounts Desk',
+    });
     emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })

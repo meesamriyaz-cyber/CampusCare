@@ -69,7 +69,13 @@ export function RazorpayPayButton({ invoice, className = '', label = 'Pay online
             if (verified?.snapshot) {
               syncSnapshotCaches(verified.snapshot);
             }
-            showToast(`Payment verified (${response.razorpay_payment_id}). Receipt generated.`);
+            if (verified?.status === 'awaiting_approval') {
+              showToast(
+                `Payment captured (${response.razorpay_payment_id}). Sent to Accounts Desk for verification & receipt approval.`
+              );
+            } else {
+              showToast(`Payment approved (${response.razorpay_payment_id}). Receipt generated.`);
+            }
           } catch (err) {
             showToast(err?.message || 'Payment verification failed.');
           } finally {
