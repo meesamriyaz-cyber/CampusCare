@@ -846,7 +846,7 @@ export default function FeesScreen() {
 
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <ActionButton
-                      label="Share PDF Receipt"
+                      label={isPendingUtr ? 'Share Acknowledgment PDF' : 'Share PDF Receipt'}
                       icon="document-outline"
                       variant="outline"
                       colors={colors}

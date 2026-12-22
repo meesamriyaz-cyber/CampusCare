@@ -439,3 +439,147 @@ export function ReceiptModal({ invoice, school, onClose }) {
     </div>
   );
 }
+
+export function AcknowledgmentModal({ invoice, school, onClose }) {
+  if (!invoice) return null;
+  const branding = school?.branding || {};
+  const suffix = String(invoice.invoiceCode || invoice.id || '')
+    .replace(/[^0-9]/g, '')
+    .slice(-4) || '0000';
+  const ackNo = `ACK-${(school?.code || 'SC').toUpperCase()}-${suffix}`;
+  const submittedLabel = invoice.submittedAt
+    ? new Date(invoice.submittedAt).toLocaleString('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    : 'Just submitted';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Provisional payment acknowledgment ${ackNo}`}
+      className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-gutter-md"
+      onClick={onClose}
+    >
+      <div
+        className="print-surface w-full max-w-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-gutter-xl flex flex-col gap-gutter-md shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant pb-gutter-md">
+          <div className="flex items-center gap-gutter-sm min-w-0">
+            <SchoolLogo
+              logoUrl={branding.logoUrl}
+              primaryColor={branding.primaryColor}
+              schoolName={school?.name}
+              size="md"
+            />
+            <div className="min-w-0">
+              <p className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface truncate">
+                {school?.name || invoice.campusName}
+              </p>
+              <p className="font-mono text-mono-sm text-light-on-surface-variant">
+                {school?.district || 'Srinagar'} · {school?.board || 'CBSE'} · Provisional Acknowledgment
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close acknowledgment slip"
+            className="no-print w-8 h-8 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              close
+            </span>
+          </button>
+        </div>
+
+        <div className="rounded-lg bg-warning-container text-on-warning-container px-gutter-md py-gutter-sm font-body text-body-sm">
+          <strong className="block font-label-md">NOT A FINAL OFFICIAL RECEIPT</strong>
+          Payment reference received and queued for Accounts Desk bank verification. Once approved, your official <strong>RCP</strong> receipt will be issued and any fee holds cleared.
+        </div>
+
+        <div className="grid grid-cols-2 gap-gutter-sm font-body text-body-sm">
+          <div>
+            <span className="text-light-on-surface-variant block">Acknowledgment No.</span>
+            <span className="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface">
+              {ackNo}
+            </span>
+          </div>
+          <div>
+            <span className="text-light-on-surface-variant block">Challan Ref</span>
+            <span className="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface">
+              {invoice.invoiceCode}
+            </span>
+          </div>
+          <div>
+            <span className="text-light-on-surface-variant block">Student</span>
+            <span className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+              {invoice.studentName}
+              {invoice.studentId ? ` (${invoice.studentId})` : ''}
+            </span>
+          </div>
+          <div>
+            <span className="text-light-on-surface-variant block">Submitted At</span>
+            <span className="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface">
+              {submittedLabel}
+            </span>
+          </div>
+          <div>
+            <span className="text-light-on-surface-variant block">Fee Head</span>
+            <span className="text-light-on-surface dark:text-dark-on-surface">
+              {invoice.feeHead || 'Tuition Fee'}
+            </span>
+          </div>
+          <div>
+            <span className="text-light-on-surface-variant block">Payment Mode</span>
+            <span className="text-light-on-surface dark:text-dark-on-surface">
+              {invoice.paymentMode || 'UPI / Bank'}
+            </span>
+          </div>
+          {invoice.paymentRef && (
+            <div className="col-span-2">
+              <span className="text-light-on-surface-variant block">Submitted UTR / Reference</span>
+              <span className="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface">
+                {invoice.paymentRef}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high p-gutter-md flex items-center justify-between">
+          <span className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
+            Amount Submitted (INR)
+          </span>
+          <span className="font-display text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">
+            {formatINR(invoice.amount)}.00
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-1">
+          <span className="font-mono text-mono-sm text-light-secondary">Pending Accounts Verification</span>
+          <div className="no-print flex items-center gap-gutter-sm">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface font-body text-label-md cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                print
+              </span>
+              <span>Print</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-gutter-lg py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-body text-label-md cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -3,7 +3,7 @@ import { formatINR } from '../data/campusData';
 import { useCampus } from '../context/CampusContext';
 import { downloadSafeCsv } from '../utils/csv';
 import { formatIsoDateForDisplay, getFutureIsoDate } from '../utils/dates';
-import { InvoiceStatusBadge, ReceiptModal } from './workspaces/SharedWorkflowPanels';
+import { AcknowledgmentModal, InvoiceStatusBadge, ReceiptModal } from './workspaces/SharedWorkflowPanels';
 import { RazorpayPayButton } from '../modules/payments'; // [PAYMENTS_MODULE]
 
 const PAYMENT_MODES = ['UPI', 'Cash', 'Bank Transfer', 'Cheque'];
@@ -51,6 +51,7 @@ export function FeesView() {
   const [rejectDrafts, setRejectDrafts] = useState({});
   const [statusFilter, setStatusFilter] = useState('All');
   const [receiptInvoice, setReceiptInvoice] = useState(null);
+  const [ackInvoice, setAckInvoice] = useState(null);
 
   const metrics = activeSchool?.metrics || {
     collectedAmount: 0,
@@ -153,8 +154,10 @@ export function FeesView() {
     const ref = (utrDrafts[invoiceId] || '').trim();
     if (ref.length < 6) return;
     try {
-      await submitInvoiceUtr(invoiceId, ref);
+      const nextSnap = await submitInvoiceUtr(invoiceId, ref);
       setUtrDrafts((prev) => ({ ...prev, [invoiceId]: '' }));
+      const submittedInv = (nextSnap?.invoices || []).find((i) => i.id === invoiceId);
+      if (submittedInv) setAckInvoice(submittedInv);
     } catch {
       // toast handled by mutation
     }
@@ -643,16 +646,28 @@ export function FeesView() {
                     </button>
                   ) : isViewer ? (
                     inv.status === 'Pending Verification' ? (
-                      <span className="font-mono text-mono-sm text-light-primary">
-                        Under review · awaiting Accounts
-                      </span>
+                      <div className="flex flex-wrap items-center gap-gutter-xs">
+                        <span className="font-mono text-mono-sm text-light-primary">
+                          Under review · awaiting Accounts
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAckInvoice(inv)}
+                          className="px-gutter-sm py-0.5 rounded-full bg-warning-container text-on-warning-container font-body text-label-md cursor-pointer shrink-0"
+                        >
+                          Acknowledgment
+                        </button>
+                      </div>
                     ) : !isParentPayer ? (
                       <span className="font-body text-body-sm text-light-on-surface-variant">
                         Paid by parent/guardian
                       </span>
                     ) : (
                       <div className="flex flex-wrap items-center gap-gutter-xs w-full">
-                        <RazorpayPayButton invoice={inv} /> {/* [PAYMENTS_MODULE] */}
+                        <RazorpayPayButton
+                          invoice={inv}
+                          onPaid={(paidInv) => setReceiptInvoice(paidInv)}
+                        /> {/* [PAYMENTS_MODULE] */}
                         <input
                           type="text"
                           value={utrDrafts[inv.id] || ''}
@@ -848,16 +863,23 @@ export function FeesView() {
                         </button>
                       ) : isViewer ? (
                         inv.status === 'Pending Verification' ? (
-                          <span className="font-mono text-mono-sm text-light-primary">
-                            Under review · awaiting Accounts
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setAckInvoice(inv)}
+                            className="px-gutter-md py-1 rounded-full bg-warning-container text-on-warning-container font-body text-label-md cursor-pointer"
+                          >
+                            Acknowledgment
+                          </button>
                         ) : !isParentPayer ? (
                           <span className="font-body text-body-sm text-light-on-surface-variant">
                             Paid by parent/guardian
                           </span>
                         ) : (
                           <div className="inline-flex items-center gap-gutter-xs">
-                            <RazorpayPayButton invoice={inv} /> {/* [PAYMENTS_MODULE] */}
+                            <RazorpayPayButton
+                              invoice={inv}
+                              onPaid={(paidInv) => setReceiptInvoice(paidInv)}
+                            /> {/* [PAYMENTS_MODULE] */}
                             <input
                               type="text"
                               value={utrDrafts[inv.id] || ''}
@@ -986,6 +1008,11 @@ export function FeesView() {
         invoice={receiptInvoice}
         school={activeSchool}
         onClose={() => setReceiptInvoice(null)}
+      />
+      <AcknowledgmentModal
+        invoice={ackInvoice}
+        school={activeSchool}
+        onClose={() => setAckInvoice(null)}
       />
     </main>
   );

@@ -24,7 +24,7 @@ function loadRazorpayCheckoutScript() {
   return razorpayScriptPromise;
 }
 
-export function RazorpayPayButton({ invoice, className = '', label = 'Pay online' }) {
+export function RazorpayPayButton({ invoice, className = '', label = 'Pay online', onPaid }) {
   const { activeSchool, apiRequest, syncSnapshotCaches, showToast } = useCampus();
   const [loading, setLoading] = useState(false);
 
@@ -69,12 +69,18 @@ export function RazorpayPayButton({ invoice, className = '', label = 'Pay online
             if (verified?.snapshot) {
               syncSnapshotCaches(verified.snapshot);
             }
-            if (verified?.status === 'awaiting_approval') {
-              showToast(
-                `Payment captured (${response.razorpay_payment_id}). Sent to Accounts Desk for verification & receipt approval.`
-              );
-            } else {
-              showToast(`Payment approved (${response.razorpay_payment_id}). Receipt generated.`);
+            const paidInv =
+              verified?.invoice ||
+              (verified?.snapshot?.invoices || []).find((i) => i.id === invoice.id) ||
+              null;
+            const rcpLabel = verified?.receiptNo || paidInv?.receiptNo;
+            showToast(
+              rcpLabel
+                ? `Payment verified! Official receipt ${rcpLabel} issued (${response.razorpay_payment_id}).`
+                : `Payment verified (${response.razorpay_payment_id}). Official receipt issued.`
+            );
+            if (paidInv && typeof onPaid === 'function') {
+              onPaid(paidInv);
             }
           } catch (err) {
             showToast(err?.message || 'Payment verification failed.');
