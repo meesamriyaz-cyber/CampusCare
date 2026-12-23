@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BILLING_CYCLE_LABELS,
+  computeBillingBreakdown,
   formatINR,
+  getBillingCycleLabel,
+  getBillingStatusClasses,
+  getPlanDisplayName,
   LOGO_PRESETS,
   PLAN_CATALOG,
   THEME_PRESETS,
@@ -15,6 +20,35 @@ import {
   PROVIDER_NAME,
   PROVIDER_PLATFORM_NAME,
 } from '../data/providerConfig';
+
+const EMPTY_BILLING = {
+  planType: 'subscription',
+  billingCycle: 'annual',
+  planTier: 'Growth',
+  planName: '',
+  amountINR: 96000,
+  setupFeeINR: 0,
+  amcAnnualINR: 0,
+  discountType: 'none',
+  discountValue: 0,
+  gstRate: 0,
+  status: 'Active',
+  startDate: '',
+  renewalDate: 'Dec 2027',
+  renewalIsoDate: '',
+  trialEndsAt: '',
+  gracePeriodDays: 7,
+  autoRenew: true,
+  seatLimit: 1500,
+  staffSeatLimit: 0,
+  busFleetLimit: 0,
+  enforceSeatLimit: false,
+  supportTier: 'Standard',
+  paymentTerms: 'Prepaid',
+  contractRef: '',
+  includedFeatures: '',
+  customNotes: '',
+};
 
 const EMPTY_ONBOARD_FORM = {
   name: '',
@@ -35,15 +69,7 @@ const EMPTY_ONBOARD_FORM = {
     logoUrl: 'preset:chinar',
     tagline: 'Academic Excellence & Student Care',
   },
-  billing: {
-    planType: 'subscription',
-    billingCycle: 'annual',
-    planTier: 'Growth',
-    amountINR: 96000,
-    status: 'Active',
-    renewalDate: 'Dec 2027',
-    seatLimit: 1500,
-  },
+  billing: { ...EMPTY_BILLING },
   modules: {
     paymentsEnabled: true,
     accountingEnabled: true,
@@ -79,12 +105,18 @@ export function SaaSProviderConsole() {
   const summary = platformOverview?.summary || {
     totalSchools: 0,
     activeSchools: 0,
+    trialSchools: 0,
+    pendingSchools: 0,
     suspendedSchools: 0,
     subscriptionCount: 0,
     oneTimeCount: 0,
+    baseMrrINR: 0,
+    addonMrrINR: 0,
     mrrINR: 0,
+    trialPipelineMrrINR: 0,
     oneTimeRevenueINR: 0,
     totalSeats: 0,
+    usedSeats: 0,
   };
   const customerSchools = platformOverview?.schools || [];
 
@@ -93,13 +125,17 @@ export function SaaSProviderConsole() {
     return customerSchools.filter((s) => {
       if (filterMode === 'subscription' && s.billing?.planType !== 'subscription') return false;
       if (filterMode === 'one_time' && s.billing?.planType !== 'one_time') return false;
+      if (filterMode === 'trial' && s.billing?.status !== 'Trial') return false;
+      if (filterMode === 'pending' && s.billing?.status !== 'Pending') return false;
       if (filterMode === 'suspended' && s.billing?.status !== 'Suspended') return false;
       if (!q) return true;
       return (
         s.name.toLowerCase().includes(q) ||
         s.district.toLowerCase().includes(q) ||
         s.board.toLowerCase().includes(q) ||
-        s.code.toLowerCase().includes(q)
+        s.code.toLowerCase().includes(q) ||
+        String(s.billing?.planName || '').toLowerCase().includes(q) ||
+        String(s.billing?.planTier || '').toLowerCase().includes(q)
       );
     });
   }, [customerSchools, filterMode, search]);
@@ -117,7 +153,7 @@ export function SaaSProviderConsole() {
       schoolAdminName: school.schoolAdminName,
       schoolAdminEmail: school.schoolAdminEmail,
       branding: { ...school.branding },
-      billing: { ...school.billing },
+      billing: { ...EMPTY_BILLING, ...(school.billing || {}) },
       modules: {
         paymentsEnabled: school.modules?.paymentsEnabled !== false,
         accountingEnabled: school.modules?.accountingEnabled !== false,
@@ -141,8 +177,17 @@ export function SaaSProviderConsole() {
         planType: plan.planType,
         billingCycle: plan.billingCycle,
         planTier: plan.planTier,
+        planName: plan.planName,
         amountINR: plan.amountINR,
+        setupFeeINR: plan.setupFeeINR ?? 0,
+        amcAnnualINR: plan.amcAnnualINR ?? 0,
+        gstRate: plan.gstRate ?? prev.billing?.gstRate ?? 0,
         seatLimit: plan.seatLimit,
+        staffSeatLimit: plan.staffSeatLimit ?? 0,
+        busFleetLimit: plan.busFleetLimit ?? 0,
+        supportTier: plan.supportTier || 'Standard',
+        paymentTerms: plan.paymentTerms || 'Prepaid',
+        autoRenew: plan.planType !== 'one_time',
         renewalDate: plan.renewalDate,
       },
     }));
@@ -237,6 +282,14 @@ export function SaaSProviderConsole() {
 
   const activePreview = panelMode === 'edit' && editForm ? editForm : onboardForm;
   const setPreviewTarget = panelMode === 'edit' && editForm ? setEditForm : setOnboardForm;
+  const previewBreakdown = computeBillingBreakdown(
+    activePreview.billing || {},
+    activePreview.moduleEntitlements || {}
+  );
+  const editingSchoolMeta =
+    panelMode === 'edit'
+      ? customerSchools.find((s) => s.id === editingSchoolId) || null
+      : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface">
@@ -327,43 +380,53 @@ export function SaaSProviderConsole() {
               {summary.activeSchools} active / {summary.totalSchools} total
             </p>
             <span className="font-mono text-mono-sm text-light-on-surface-variant">
-              {summary.suspendedSchools > 0
-                ? `${summary.suspendedSchools} suspended`
-                : 'All active'}
+              {[
+                summary.trialSchools > 0 ? `${summary.trialSchools} trial` : '',
+                summary.pendingSchools > 0 ? `${summary.pendingSchools} pending` : '',
+                summary.suspendedSchools > 0 ? `${summary.suspendedSchools} suspended` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'All active'}
             </span>
           </article>
 
           <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Monthly recurring
+              Active MRR (ex-GST)
             </span>
             <p className="font-headline text-headline-lg text-[#143C33] dark:text-[#9AD5C5] tabular-nums">
               {formatINR(summary.mrrINR)} / mo
             </p>
             <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
               Base {formatINR(summary.baseMrrINR ?? summary.mrrINR)} + Add-ons {formatINR(summary.addonMrrINR || 0)}
+              {summary.trialPipelineMrrINR > 0
+                ? ` · Trial ${formatINR(summary.trialPipelineMrrINR)}`
+                : ''}
             </span>
           </article>
 
           <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              One-time licenses
+              One-time &amp; setup fees
             </span>
             <p className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">
               {formatINR(summary.oneTimeRevenueINR)}
             </p>
             <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-              {summary.oneTimeCount} {summary.oneTimeCount === 1 ? 'school' : 'schools'}
+              {summary.oneTimeCount} perpetual {summary.oneTimeCount === 1 ? 'license' : 'licenses'}
             </span>
           </article>
 
           <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Total seats
+              Seat capacity
             </span>
             <p className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">
               {Number(summary.totalSeats || 0).toLocaleString('en-IN')}
             </p>
+            <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+              {Number(summary.usedSeats || 0).toLocaleString('en-IN')} enrolled across schools
+            </span>
           </article>
         </section>
 
@@ -385,6 +448,8 @@ export function SaaSProviderConsole() {
                   { id: 'all', label: 'All' },
                   { id: 'subscription', label: 'Subscriptions' },
                   { id: 'one_time', label: 'One-Time' },
+                  { id: 'trial', label: 'Trial' },
+                  { id: 'pending', label: 'Pending' },
                   { id: 'suspended', label: 'Suspended' },
                 ].map((tab) => (
                   <button
@@ -431,8 +496,17 @@ export function SaaSProviderConsole() {
               <div className="flex flex-col gap-gutter-sm">
                 {filteredSchools.map((school) => {
                   const isEditing = panelMode === 'edit' && editingSchoolId === school.id;
-                  const isSuspended = school.billing?.status === 'Suspended';
-                  const isOneTime = school.billing?.planType === 'one_time';
+                  const billing = school.billing || {};
+                  const isSuspended = billing.status === 'Suspended';
+                  const breakdown = computeBillingBreakdown(
+                    billing,
+                    school.moduleEntitlements || {}
+                  );
+                  const planTitle = getPlanDisplayName(billing);
+                  const cycleLabel = getBillingCycleLabel(billing);
+                  const usedSeats = school.currentStudentsCount ?? school.baselineStudentCount ?? 0;
+                  const seatLimit = Number(billing.seatLimit || 0);
+                  const nearLimit = seatLimit > 0 && usedSeats >= seatLimit * 0.9;
                   return (
                     <article
                       key={school.id}
@@ -456,13 +530,11 @@ export function SaaSProviderConsole() {
                                 {school.name}
                               </h2>
                               <span
-                                className={`px-gutter-sm py-0.5 rounded-full font-body text-label-md ${
-                                  isSuspended
-                                    ? 'bg-light-error-container text-light-on-error-container'
-                                    : 'bg-success-container text-on-success-container'
-                                }`}
+                                className={`px-gutter-sm py-0.5 rounded-full font-body text-label-md ${getBillingStatusClasses(
+                                  billing.status || 'Active'
+                                )}`}
                               >
-                                {school.billing?.status || 'Active'}
+                                {billing.status || 'Active'}
                               </span>
                             </div>
                             <p className="font-mono text-mono-sm text-light-on-surface-variant">
@@ -487,16 +559,37 @@ export function SaaSProviderConsole() {
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant dark:border-dark-outline-variant">
-                        <div className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                          <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
-                            {school.billing?.planTier}
-                          </span>{' '}
-                          ·{' '}
-                          {isOneTime
-                            ? `One-Time License (${formatINR(school.billing?.amountINR)})`
-                            : `${school.billing?.billingCycle === 'monthly' ? 'Monthly' : 'Annual'} Sub (${formatINR(school.billing?.amountINR)})`}{' '}
-                          · {school.billing?.seatLimit?.toLocaleString('en-IN')} seats ·{' '}
-                          {school.billing?.renewalDate}
+                        <div className="flex flex-col gap-0.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                          <div>
+                            <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                              {planTitle}
+                            </span>{' '}
+                            · {cycleLabel} ({formatINR(breakdown.baseNetINR)}
+                            {breakdown.discountINR > 0 ? ` −${formatINR(breakdown.discountINR)}` : ''}
+                            )
+                            {breakdown.licensedAddonCount > 0 && (
+                              <span>
+                                {' '}
+                                · {breakdown.licensedAddonCount} add-on
+                                {breakdown.licensedAddonCount > 1 ? 's' : ''} (
+                                {formatINR(breakdown.addonMonthlyINR)}/mo)
+                              </span>
+                            )}
+                            {breakdown.gstRate > 0 && <span> · +{breakdown.gstRate}% GST</span>}
+                          </div>
+                          <div>
+                            <span className={nearLimit ? 'text-light-error font-semibold' : ''}>
+                              {usedSeats.toLocaleString('en-IN')} / {seatLimit.toLocaleString('en-IN')} seats
+                            </span>
+                            {billing.enforceSeatLimit ? ' (hard cap)' : ''}
+                            {' · '}
+                            {billing.status === 'Trial' && billing.trialEndsAt
+                              ? `Trial ends ${billing.trialEndsAt}`
+                              : billing.renewalIsoDate || billing.renewalDate}
+                            {billing.supportTier && billing.supportTier !== 'Standard'
+                              ? ` · ${billing.supportTier} support`
+                              : ''}
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-gutter-xs flex-wrap">
@@ -883,9 +976,9 @@ export function SaaSProviderConsole() {
                 </div>
               </div>
 
-              {/* Subscription or One-Time Purchase Section */}
+              {/* Full Custom Plan & Subscription Control */}
               <div className="pt-gutter-sm border-t border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm">
-                <div className="flex items-center justify-between gap-gutter-xs">
+                <div className="flex flex-wrap items-center justify-between gap-gutter-xs">
                   <span className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">
                     Plan &amp; licensing
                   </span>
@@ -895,7 +988,11 @@ export function SaaSProviderConsole() {
                         key={plan.id}
                         type="button"
                         onClick={() => applyPlanPreset(activePreview, setPreviewTarget, plan.id)}
-                        className="px-gutter-sm py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface font-body text-label-md cursor-pointer hover:opacity-90"
+                        className={`px-gutter-sm py-0.5 rounded-full font-body text-label-md cursor-pointer hover:opacity-90 ${
+                          activePreview.billing?.planTier === plan.planTier
+                            ? 'bg-[#143C33] text-white'
+                            : 'bg-light-surface-container dark:bg-dark-surface-container-high text-light-on-surface'
+                        }`}
                       >
                         {plan.planTier}
                       </button>
@@ -903,7 +1000,47 @@ export function SaaSProviderConsole() {
                   </div>
                 </div>
 
+                {/* Custom Plan Name & Tier */}
                 <div className="grid grid-cols-2 gap-gutter-sm">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Custom plan name
+                    </span>
+                    <input
+                      type="text"
+                      value={activePreview.billing?.planName || ''}
+                      placeholder="e.g. Kashmir Winter Bundle"
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, planName: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Plan tier
+                    </span>
+                    <select
+                      value={activePreview.billing?.planTier || 'Growth'}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, planTier: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    >
+                      <option value="Starter">Starter</option>
+                      <option value="Growth">Growth</option>
+                      <option value="Enterprise">Enterprise</option>
+                      <option value="Custom">Custom</option>
+                    </select>
+                  </label>
+
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-body text-body-sm text-light-on-surface-variant">
                       Payment model
@@ -918,6 +1055,7 @@ export function SaaSProviderConsole() {
                             ...prev.billing,
                             planType,
                             billingCycle: planType === 'one_time' ? 'one_time' : 'annual',
+                            autoRenew: planType !== 'one_time',
                             renewalDate:
                               planType === 'one_time' ? 'Perpetual License' : 'Oct 2027',
                           },
@@ -930,15 +1068,16 @@ export function SaaSProviderConsole() {
                     </select>
                   </label>
 
-                  {activePreview.billing?.planType !== 'one_time' && (
+                  {activePreview.billing?.planType !== 'one_time' ? (
                     <label className="flex flex-col gap-gutter-xs">
                       <span className="font-body text-body-sm text-light-on-surface-variant">
                         Billing cycle
                       </span>
                       <select
                         value={
-                          activePreview.billing?.billingCycle === 'monthly'
-                            ? 'monthly'
+                          BILLING_CYCLE_LABELS[activePreview.billing?.billingCycle] &&
+                          activePreview.billing?.billingCycle !== 'one_time'
+                            ? activePreview.billing.billingCycle
                             : 'annual'
                         }
                         onChange={(e) => {
@@ -951,33 +1090,62 @@ export function SaaSProviderConsole() {
                               renewalDate:
                                 billingCycle === 'monthly'
                                   ? 'Monthly Auto-Renew'
-                                  : prev.billing?.renewalDate === 'Monthly Auto-Renew' ||
-                                      prev.billing?.renewalDate === 'Perpetual License'
-                                    ? 'Oct 2027'
-                                    : prev.billing?.renewalDate || 'Oct 2027',
+                                  : billingCycle === 'quarterly'
+                                    ? 'Quarterly Renewal'
+                                    : billingCycle === 'half_yearly'
+                                      ? 'Half-Yearly Renewal'
+                                      : prev.billing?.renewalDate === 'Perpetual License'
+                                        ? 'Oct 2027'
+                                        : prev.billing?.renewalDate || 'Oct 2027',
                             },
                           }));
                         }}
                         className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
                       >
                         <option value="monthly">Monthly</option>
-                        <option value="annual">Annual</option>
+                        <option value="quarterly">Quarterly (3 mo)</option>
+                        <option value="half_yearly">Half-Yearly (6 mo)</option>
+                        <option value="annual">Annual (12 mo)</option>
                       </select>
+                    </label>
+                  ) : (
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        Annual AMC (INR)
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={activePreview.billing?.amcAnnualINR ?? 0}
+                        onChange={(e) =>
+                          setPreviewTarget((prev) => ({
+                            ...prev,
+                            billing: {
+                              ...prev.billing,
+                              amcAnnualINR: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                            },
+                          }))
+                        }
+                        className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-mono text-mono-sm"
+                      />
                     </label>
                   )}
 
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-body text-body-sm text-light-on-surface-variant">
-                      Amount (INR)
+                      Base fee (INR)
                     </span>
                     <input
                       type="number"
                       min="0"
-                      value={activePreview.billing?.amountINR || 0}
+                      value={activePreview.billing?.amountINR ?? 0}
                       onChange={(e) =>
                         setPreviewTarget((prev) => ({
                           ...prev,
-                          billing: { ...prev.billing, amountINR: Number(e.target.value) },
+                          billing: {
+                            ...prev.billing,
+                            amountINR: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                          },
                         }))
                       }
                       className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-mono text-mono-sm"
@@ -986,20 +1154,94 @@ export function SaaSProviderConsole() {
 
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-body text-body-sm text-light-on-surface-variant">
-                      Seat limit
+                      Setup / onboarding fee (INR)
                     </span>
                     <input
                       type="number"
-                      min="50"
-                      value={activePreview.billing?.seatLimit || 500}
+                      min="0"
+                      value={activePreview.billing?.setupFeeINR ?? 0}
                       onChange={(e) =>
                         setPreviewTarget((prev) => ({
                           ...prev,
-                          billing: { ...prev.billing, seatLimit: Number(e.target.value) },
+                          billing: {
+                            ...prev.billing,
+                            setupFeeINR: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                          },
                         }))
                       }
                       className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-mono text-mono-sm"
                     />
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Discount type
+                    </span>
+                    <select
+                      value={activePreview.billing?.discountType || 'none'}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: {
+                            ...prev.billing,
+                            discountType: e.target.value,
+                            discountValue: e.target.value === 'none' ? 0 : prev.billing?.discountValue || 0,
+                          },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    >
+                      <option value="none">No discount</option>
+                      <option value="percent">Percent (%)</option>
+                      <option value="flat">Flat (INR)</option>
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      {activePreview.billing?.discountType === 'percent'
+                        ? 'Discount (%)'
+                        : 'Discount value (INR)'}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      max={activePreview.billing?.discountType === 'percent' ? 100 : undefined}
+                      disabled={(activePreview.billing?.discountType || 'none') === 'none'}
+                      value={activePreview.billing?.discountValue ?? 0}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: {
+                            ...prev.billing,
+                            discountValue: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                          },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-mono text-mono-sm disabled:opacity-45"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      GST rate (%)
+                    </span>
+                    <select
+                      value={String(activePreview.billing?.gstRate ?? 0)}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, gstRate: Number(e.target.value) },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    >
+                      <option value="0">0% (Exempt / Inclusive)</option>
+                      <option value="5">5% GST</option>
+                      <option value="12">12% GST</option>
+                      <option value="18">18% GST</option>
+                      <option value="28">28% GST</option>
+                    </select>
                   </label>
 
                   <label className="flex flex-col gap-gutter-xs">
@@ -1018,13 +1260,159 @@ export function SaaSProviderConsole() {
                     >
                       <option value="Active">Active</option>
                       <option value="Trial">Trial</option>
+                      <option value="Pending">Pending Payment</option>
                       <option value="Suspended">Suspended</option>
                     </select>
+                  </label>
+                </div>
+
+                {/* Limits & Enforcement */}
+                <div className="pt-gutter-xs border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 grid grid-cols-3 gap-gutter-xs">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-[11px] text-light-on-surface-variant">
+                      Student seats
+                      {editingSchoolMeta ? ` (${editingSchoolMeta.currentStudentsCount})` : ''}
+                    </span>
+                    <input
+                      type="number"
+                      min="10"
+                      value={activePreview.billing?.seatLimit ?? 500}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: {
+                            ...prev.billing,
+                            seatLimit: e.target.value === '' ? '' : Math.max(10, Number(e.target.value) || 10),
+                          },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-2 py-1 font-mono text-[12px]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-[11px] text-light-on-surface-variant">
+                      Staff limit (0=∞)
+                      {editingSchoolMeta ? ` (${editingSchoolMeta.currentStaffCount})` : ''}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={activePreview.billing?.staffSeatLimit ?? 0}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: {
+                            ...prev.billing,
+                            staffSeatLimit: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                          },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-2 py-1 font-mono text-[12px]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-[11px] text-light-on-surface-variant">
+                      Bus limit (0=∞)
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={activePreview.billing?.busFleetLimit ?? 0}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: {
+                            ...prev.billing,
+                            busFleetLimit: e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0),
+                          },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-2 py-1 font-mono text-[12px]"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-gutter-md">
+                  <label className="inline-flex items-center gap-gutter-xs cursor-pointer font-body text-body-sm">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(activePreview.billing?.enforceSeatLimit)}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, enforceSeatLimit: e.target.checked },
+                        }))
+                      }
+                      className="accent-light-primary"
+                    />
+                    <span>Enforce hard seat cap</span>
+                  </label>
+                  {activePreview.billing?.planType !== 'one_time' && (
+                    <label className="inline-flex items-center gap-gutter-xs cursor-pointer font-body text-body-sm">
+                      <input
+                        type="checkbox"
+                        checked={activePreview.billing?.autoRenew !== false}
+                        onChange={(e) =>
+                          setPreviewTarget((prev) => ({
+                            ...prev,
+                            billing: { ...prev.billing, autoRenew: e.target.checked },
+                          }))
+                        }
+                        className="accent-light-primary"
+                      />
+                      <span>Auto-renew</span>
+                    </label>
+                  )}
+                </div>
+
+                {/* Dates, Grace Period & Contract Terms */}
+                <div className="grid grid-cols-2 gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Start date
+                    </span>
+                    <input
+                      type="date"
+                      value={activePreview.billing?.startDate || ''}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, startDate: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-mono text-[12px]"
+                    />
                   </label>
 
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-body text-body-sm text-light-on-surface-variant">
-                      Renewal / license note
+                      {activePreview.billing?.status === 'Trial' ? 'Trial end date' : 'Next renewal date'}
+                    </span>
+                    <input
+                      type="date"
+                      value={
+                        activePreview.billing?.status === 'Trial'
+                          ? activePreview.billing?.trialEndsAt || ''
+                          : activePreview.billing?.renewalIsoDate || ''
+                      }
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: {
+                            ...prev.billing,
+                            ...(prev.billing?.status === 'Trial'
+                              ? { trialEndsAt: e.target.value }
+                              : { renewalIsoDate: e.target.value }),
+                          },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-mono text-[12px]"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Renewal / license label
                     </span>
                     <input
                       type="text"
@@ -1038,6 +1426,120 @@ export function SaaSProviderConsole() {
                         setPreviewTarget((prev) => ({
                           ...prev,
                           billing: { ...prev.billing, renewalDate: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Grace period (days)
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="90"
+                      value={activePreview.billing?.gracePeriodDays ?? 7}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: {
+                            ...prev.billing,
+                            gracePeriodDays: e.target.value === '' ? '' : Math.min(90, Math.max(0, Number(e.target.value) || 0)),
+                          },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-mono text-[12px]"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Support tier
+                    </span>
+                    <select
+                      value={activePreview.billing?.supportTier || 'Standard'}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, supportTier: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    >
+                      <option value="Standard">Standard (Email)</option>
+                      <option value="Priority">Priority (Phone/WhatsApp)</option>
+                      <option value="Dedicated">Dedicated Account Mgr</option>
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Payment terms
+                    </span>
+                    <input
+                      type="text"
+                      value={activePreview.billing?.paymentTerms || ''}
+                      placeholder="Prepaid / Net 15 / Net 30"
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, paymentTerms: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    />
+                  </label>
+
+                  <label className="col-span-2 flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Contract / PO reference
+                    </span>
+                    <input
+                      type="text"
+                      value={activePreview.billing?.contractRef || ''}
+                      placeholder="e.g. CEE-2026-CV01"
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, contractRef: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-mono text-[12px]"
+                    />
+                  </label>
+
+                  <label className="col-span-2 flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Included features summary (visible to School Admin)
+                    </span>
+                    <textarea
+                      rows={2}
+                      value={activePreview.billing?.includedFeatures || ''}
+                      placeholder="e.g. Core ERP, Attendance, Fee Desk, Parent Mobile App, Priority Onboarding"
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, includedFeatures: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
+                    />
+                  </label>
+
+                  <label className="col-span-2 flex flex-col gap-gutter-xs">
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Internal provider notes (private)
+                    </span>
+                    <textarea
+                      rows={2}
+                      value={activePreview.billing?.customNotes || ''}
+                      placeholder="Discount approval, installment schedule, special renewal terms..."
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          billing: { ...prev.billing, customNotes: e.target.value },
                         }))
                       }
                       className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs font-body text-body-sm"
@@ -1185,6 +1687,8 @@ export function SaaSProviderConsole() {
                               className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-2 py-1 font-body text-[11px]"
                             >
                               <option value="monthly">₹/mo</option>
+                              <option value="quarterly">₹/qtr</option>
+                              <option value="half_yearly">₹/6 mo</option>
                               <option value="annual">₹/yr</option>
                               <option value="one_time">One-time</option>
                             </select>
@@ -1194,6 +1698,57 @@ export function SaaSProviderConsole() {
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Live Contract Total Preview */}
+              <div className="rounded-lg border border-[#143C33]/25 bg-light-surface-container-low dark:bg-dark-surface-container-low p-gutter-md flex flex-col gap-1 font-mono text-[11px] tabular-nums">
+                <div className="flex justify-between font-body text-label-md text-light-on-surface dark:text-dark-on-surface pb-1 border-b border-light-outline-variant/60">
+                  <span>Live billing summary</span>
+                  <span>
+                    {getPlanDisplayName(activePreview.billing)} ·{' '}
+                    {getBillingCycleLabel(activePreview.billing)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-light-on-surface-variant">
+                  <span>Base plan ({formatINR(previewBreakdown.baseRawINR)})</span>
+                  <span>
+                    {previewBreakdown.discountINR > 0
+                      ? `−${formatINR(previewBreakdown.discountINR)} → ${formatINR(previewBreakdown.baseNetINR)}`
+                      : formatINR(previewBreakdown.baseNetINR)}
+                  </span>
+                </div>
+                {previewBreakdown.amcMonthlyINR > 0 && (
+                  <div className="flex justify-between text-light-on-surface-variant">
+                    <span>Annual AMC ({formatINR(previewBreakdown.amcAnnualINR)}/yr)</span>
+                    <span>{formatINR(previewBreakdown.amcMonthlyINR)}/mo eq.</span>
+                  </div>
+                )}
+                {previewBreakdown.addonMonthlyINR > 0 && (
+                  <div className="flex justify-between text-light-on-surface-variant">
+                    <span>Licensed add-ons ({previewBreakdown.licensedAddonCount})</span>
+                    <span>{formatINR(previewBreakdown.addonMonthlyINR)}/mo eq.</span>
+                  </div>
+                )}
+                {previewBreakdown.recurringMonthlyExGstINR > 0 && (
+                  <div className="flex justify-between font-semibold text-[#143C33] dark:text-[#9AD5C5] pt-1 border-t border-light-outline-variant/60">
+                    <span>
+                      Monthly eq.
+                      {previewBreakdown.gstRate > 0 ? ` (incl. ${previewBreakdown.gstRate}% GST)` : ''}
+                    </span>
+                    <span>
+                      {formatINR(previewBreakdown.recurringMonthlyIncGstINR)} / mo
+                    </span>
+                  </div>
+                )}
+                {previewBreakdown.oneTimeExGstINR > 0 && (
+                  <div className="flex justify-between font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    <span>
+                      Upfront / one-time
+                      {previewBreakdown.gstRate > 0 ? ` (incl. ${previewBreakdown.gstRate}% GST)` : ''}
+                    </span>
+                    <span>{formatINR(previewBreakdown.oneTimeIncGstINR)}</span>
+                  </div>
+                )}
               </div>
 
               {panelMode === 'onboard' && (

@@ -21,6 +21,7 @@ import {
   computeActiveModulesMap,
   computeSchoolAddonMrrINR,
   computeSchoolAddonOneTimeINR,
+  getBillingCycleMonths,
   isModuleGloballyEnabled,
   MODULE_CATALOG,
   normalizeModuleEntitlements,
@@ -620,10 +621,29 @@ const DEFAULT_BILLING = {
   planType: 'subscription',
   billingCycle: 'annual',
   planTier: 'Growth',
+  planName: '',
   amountINR: 96000,
+  setupFeeINR: 0,
+  amcAnnualINR: 0,
+  discountType: 'none',
+  discountValue: 0,
+  gstRate: 0,
   status: 'Active',
+  startDate: '',
   renewalDate: 'Oct 2027',
+  renewalIsoDate: '',
+  trialEndsAt: '',
+  gracePeriodDays: 7,
+  autoRenew: true,
   seatLimit: 1500,
+  staffSeatLimit: 0,
+  busFleetLimit: 0,
+  enforceSeatLimit: false,
+  supportTier: 'Standard',
+  paymentTerms: 'Prepaid',
+  contractRef: '',
+  includedFeatures: '',
+  customNotes: '',
 };
 
 function sanitizeHexColor(val, fallback) {
@@ -661,42 +681,200 @@ function sanitizeBranding(input = {}, current = {}) {
   };
 }
 
+function parseOptionalNumber(val, fallback, { min = 0, max = Infinity, round = true } = {}) {
+  if (val === undefined || val === null || val === '') return fallback;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  const clamped = Math.min(max, Math.max(min, num));
+  return round ? Math.round(clamped) : clamped;
+}
+
+function sanitizeIsoDate(val, fallback = '') {
+  if (val === undefined) return fallback;
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : fallback;
+}
+
 function sanitizeBilling(input = {}, current = {}) {
   const base = { ...DEFAULT_BILLING, ...current };
   const planType = ['subscription', 'one_time'].includes(input.planType)
     ? input.planType
     : base.planType;
+  const validSubCycles = ['monthly', 'quarterly', 'half_yearly', 'annual'];
   const billingCycle =
     planType === 'one_time'
       ? 'one_time'
-      : ['monthly', 'annual'].includes(input.billingCycle)
+      : validSubCycles.includes(input.billingCycle)
         ? input.billingCycle
-        : base.billingCycle === 'one_time'
-          ? 'annual'
-          : base.billingCycle;
-  const planTier = ['Starter', 'Growth', 'Enterprise'].includes(input.planTier)
+        : validSubCycles.includes(base.billingCycle)
+          ? base.billingCycle
+          : 'annual';
+  const planTier = ['Starter', 'Growth', 'Enterprise', 'Custom'].includes(input.planTier)
     ? input.planTier
     : base.planTier;
-  const amountRaw = Number(input.amountINR);
-  const amountINR = Number.isFinite(amountRaw) && amountRaw >= 0 ? Math.round(amountRaw) : base.amountINR;
-  const seatRaw = Number(input.seatLimit);
-  const seatLimit = Number.isFinite(seatRaw) && seatRaw >= 50 ? Math.round(seatRaw) : base.seatLimit;
+  const planName =
+    input.planName !== undefined ? cleanString(input.planName, 80) : cleanString(base.planName, 80);
+  const amountINR = parseOptionalNumber(input.amountINR, base.amountINR, { min: 0 });
+  const setupFeeINR = parseOptionalNumber(input.setupFeeINR, base.setupFeeINR || 0, { min: 0 });
+  const amcAnnualINR =
+    planType === 'one_time'
+      ? parseOptionalNumber(input.amcAnnualINR, base.amcAnnualINR || 0, { min: 0 })
+      : 0;
+  const discountType = ['none', 'flat', 'percent'].includes(input.discountType)
+    ? input.discountType
+    : ['none', 'flat', 'percent'].includes(base.discountType)
+      ? base.discountType
+      : 'none';
+  const discountValue =
+    discountType === 'none'
+      ? 0
+      : parseOptionalNumber(input.discountValue, base.discountValue || 0, {
+          min: 0,
+          max: discountType === 'percent' ? 100 : amountINR,
+          round: discountType !== 'percent',
+        });
+  const gstRate = parseOptionalNumber(input.gstRate, base.gstRate || 0, {
+    min: 0,
+    max: 28,
+    round: false,
+  });
+  const seatLimit = parseOptionalNumber(input.seatLimit, base.seatLimit || 1500, { min: 10 });
+  const staffSeatLimit = parseOptionalNumber(input.staffSeatLimit, base.staffSeatLimit || 0, {
+    min: 0,
+  });
+  const busFleetLimit = parseOptionalNumber(input.busFleetLimit, base.busFleetLimit || 0, {
+    min: 0,
+  });
+  const enforceSeatLimit =
+    typeof input.enforceSeatLimit === 'boolean'
+      ? input.enforceSeatLimit
+      : Boolean(base.enforceSeatLimit);
   const status = ['Active', 'Trial', 'Pending', 'Suspended'].includes(input.status)
     ? input.status
     : base.status;
   const renewalDate =
+    input.renewalDate !== undefined
+      ? cleanString(input.renewalDate, 60) ||
+        (planType === 'one_time' ? 'Perpetual License' : base.renewalDate)
+      : planType === 'one_time'
+        ? base.renewalDate || 'Perpetual License'
+        : base.renewalDate;
+  const startDate = sanitizeIsoDate(input.startDate, base.startDate || '');
+  const renewalIsoDate = sanitizeIsoDate(input.renewalIsoDate, base.renewalIsoDate || '');
+  const trialEndsAt = sanitizeIsoDate(input.trialEndsAt, base.trialEndsAt || '');
+  const gracePeriodDays = parseOptionalNumber(input.gracePeriodDays, base.gracePeriodDays ?? 7, {
+    min: 0,
+    max: 90,
+  });
+  const autoRenew =
     planType === 'one_time'
-      ? cleanString(input.renewalDate, 40) || 'Perpetual License'
-      : cleanString(input.renewalDate, 40) || base.renewalDate;
+      ? false
+      : typeof input.autoRenew === 'boolean'
+        ? input.autoRenew
+        : base.autoRenew !== false;
+  const supportTier = ['Standard', 'Priority', 'Dedicated'].includes(input.supportTier)
+    ? input.supportTier
+    : ['Standard', 'Priority', 'Dedicated'].includes(base.supportTier)
+      ? base.supportTier
+      : 'Standard';
+  const paymentTerms =
+    input.paymentTerms !== undefined
+      ? cleanString(input.paymentTerms, 40) || 'Prepaid'
+      : cleanString(base.paymentTerms, 40) || 'Prepaid';
+  const contractRef =
+    input.contractRef !== undefined
+      ? cleanString(input.contractRef, 60)
+      : cleanString(base.contractRef, 60);
+  const includedFeatures =
+    input.includedFeatures !== undefined
+      ? cleanString(input.includedFeatures, 400)
+      : cleanString(base.includedFeatures, 400);
+  const customNotes =
+    input.customNotes !== undefined
+      ? cleanString(input.customNotes, 600)
+      : cleanString(base.customNotes, 600);
 
   return {
     planType,
     billingCycle,
     planTier,
+    planName,
     amountINR,
+    setupFeeINR,
+    amcAnnualINR,
+    discountType,
+    discountValue,
+    gstRate,
     status,
+    startDate,
     renewalDate,
+    renewalIsoDate,
+    trialEndsAt,
+    gracePeriodDays,
+    autoRenew,
     seatLimit,
+    staffSeatLimit,
+    busFleetLimit,
+    enforceSeatLimit,
+    supportTier,
+    paymentTerms,
+    contractRef,
+    includedFeatures,
+    customNotes,
+  };
+}
+
+function formatPublicBilling(rawBilling = {}) {
+  const billing = sanitizeBilling(rawBilling, {});
+  // Strip provider-internal notes from school-facing workspace snapshots
+  const { customNotes: _internalNotes, ...publicFields } = billing;
+  return publicFields;
+}
+
+function computeSchoolBillingBreakdown(billing, schoolDoc) {
+  const baseRawINR = billing.amountINR || 0;
+  const discountINR =
+    billing.discountType === 'flat'
+      ? Math.min(baseRawINR, Math.round(billing.discountValue || 0))
+      : billing.discountType === 'percent'
+        ? Math.round((baseRawINR * Math.min(100, billing.discountValue || 0)) / 100)
+        : 0;
+  const baseNetINR = Math.max(0, baseRawINR - discountINR);
+  const cycleMonths = getBillingCycleMonths(billing.billingCycle);
+  const baseMonthlyINR =
+    billing.planType === 'one_time' || cycleMonths <= 0 ? 0 : Math.round(baseNetINR / cycleMonths);
+  const amcMonthlyINR =
+    billing.planType === 'one_time' && billing.amcAnnualINR > 0
+      ? Math.round(billing.amcAnnualINR / 12)
+      : 0;
+  const addonMonthlyINR = computeSchoolAddonMrrINR(
+    { ...schoolDoc, billing: { ...billing, status: 'Active' } },
+    { includeTrial: true }
+  );
+  const addonOneTimeINR = computeSchoolAddonOneTimeINR(schoolDoc);
+  const oneTimeBaseNetINR = billing.planType === 'one_time' ? baseNetINR : 0;
+  const oneTimeExGstINR = oneTimeBaseNetINR + (billing.setupFeeINR || 0) + addonOneTimeINR;
+  const gstRate = Number(billing.gstRate) || 0;
+  const recurringMonthlyExGstINR = baseMonthlyINR + amcMonthlyINR + addonMonthlyINR;
+  const recurringMonthlyGstINR = Math.round((recurringMonthlyExGstINR * gstRate) / 100);
+  const oneTimeGstINR = Math.round((oneTimeExGstINR * gstRate) / 100);
+  return {
+    baseRawINR,
+    discountINR,
+    baseNetINR,
+    baseMonthlyINR,
+    amcMonthlyINR,
+    addonMonthlyINR,
+    addonOneTimeINR,
+    recurringMonthlyExGstINR,
+    recurringMonthlyGstINR,
+    recurringMonthlyIncGstINR: recurringMonthlyExGstINR + recurringMonthlyGstINR,
+    oneTimeBaseNetINR,
+    oneTimeExGstINR,
+    oneTimeGstINR,
+    oneTimeIncGstINR: oneTimeExGstINR + oneTimeGstINR,
   };
 }
 
@@ -925,6 +1103,32 @@ export async function createSchoolUserInDb(schoolId, input, passwordHash = '') {
     return { error: 'An account with this email already exists in this school.' };
   }
 
+  const staffRoles = ['school_admin', 'admin', 'faculty', 'finance'];
+  if (staffRoles.includes(role)) {
+    const school = await getSchoolRecord(safeSchoolId);
+    const billing = sanitizeBilling(school?.billing, {});
+    if (billing.enforceSeatLimit && billing.staffSeatLimit > 0) {
+      const currentStaffCount =
+        dbMode === 'mongodb'
+          ? await SchoolUserModel.countDocuments({
+              schoolId: safeSchoolId,
+              role: { $in: staffRoles },
+              status: { $ne: 'Disabled' },
+            })
+          : localState.users.filter(
+              (u) =>
+                u.schoolId === safeSchoolId &&
+                staffRoles.includes(u.role) &&
+                u.status !== 'Disabled'
+            ).length;
+      if (currentStaffCount >= billing.staffSeatLimit) {
+        return {
+          error: `Staff seat limit reached (${currentStaffCount}/${billing.staffSeatLimit}). Contact Cutting Edge Enterprise to expand your plan.`,
+        };
+      }
+    }
+  }
+
   const linkedStudentIds = Array.isArray(input.linkedStudentIds)
     ? input.linkedStudentIds
         .map((id) => cleanString(String(id), 40))
@@ -1045,9 +1249,36 @@ export async function getPlatformOverviewInDb() {
       ? await SchoolModel.find().sort({ createdAt: 1 }).lean()
       : localState.schools;
 
+  const staffRoles = ['school_admin', 'admin', 'faculty', 'finance'];
+  const studentCountsBySchool = {};
+  const staffCountsBySchool = {};
+  if (dbMode === 'mongodb') {
+    const [studentAgg, staffAgg] = await Promise.all([
+      StudentModel.aggregate([{ $group: { _id: '$schoolId', count: { $sum: 1 } } }]),
+      SchoolUserModel.aggregate([
+        { $match: { role: { $in: staffRoles }, status: { $ne: 'Disabled' } } },
+        { $group: { _id: '$schoolId', count: { $sum: 1 } } },
+      ]),
+    ]);
+    for (const row of studentAgg) studentCountsBySchool[row._id] = row.count;
+    for (const row of staffAgg) staffCountsBySchool[row._id] = row.count;
+  } else {
+    for (const st of localState.students) {
+      studentCountsBySchool[st.schoolId] = (studentCountsBySchool[st.schoolId] || 0) + 1;
+    }
+    for (const u of localState.users) {
+      if (staffRoles.includes(u.role) && u.status !== 'Disabled') {
+        staffCountsBySchool[u.schoolId] = (staffCountsBySchool[u.schoolId] || 0) + 1;
+      }
+    }
+  }
+
   const schools = allSchools.map((s) => {
     const billing = sanitizeBilling(s.billing, {});
     const branding = sanitizeBranding(s.branding, {});
+    const breakdown = computeSchoolBillingBreakdown(billing, s);
+    const currentStudentsCount = (s.baselineStudentCount || 0) + (studentCountsBySchool[s.id] || 0);
+    const currentStaffCount = staffCountsBySchool[s.id] || 0;
     return {
       id: s.id,
       code: s.code,
@@ -1065,6 +1296,7 @@ export async function getPlatformOverviewInDb() {
       financeName: s.financeName,
       branding,
       billing,
+      billingBreakdown: breakdown,
       modules: normalizeModuleToggles(s.modules, {}),
       moduleEntitlements: normalizeModuleEntitlements(s.moduleEntitlements, {}),
       activeModules: computeActiveModulesMap(s),
@@ -1072,24 +1304,39 @@ export async function getPlatformOverviewInDb() {
       addonOneTimeINR: computeSchoolAddonOneTimeINR(s),
       protectedRoles: getProtectedRolesMap(s, envPasscode),
       baselineStudentCount: s.baselineStudentCount || 0,
+      currentStudentsCount,
+      currentStaffCount,
     };
   });
 
-  const activeSchools = schools.filter((s) => s.billing.status === 'Active' || s.billing.status === 'Trial').length;
+  const activeSchools = schools.filter((s) => s.billing.status === 'Active').length;
+  const trialSchools = schools.filter((s) => s.billing.status === 'Trial').length;
+  const pendingSchools = schools.filter((s) => s.billing.status === 'Pending').length;
   const suspendedSchools = schools.filter((s) => s.billing.status === 'Suspended').length;
   const subscriptionSchools = schools.filter((s) => s.billing.planType === 'subscription');
   const oneTimeSchools = schools.filter((s) => s.billing.planType === 'one_time');
 
-  const baseMrrINR = subscriptionSchools.reduce((sum, s) => {
-    if (s.billing.status === 'Suspended') return sum;
-    return sum + (s.billing.billingCycle === 'monthly' ? s.billing.amountINR : Math.round(s.billing.amountINR / 12));
+  const baseMrrINR = schools.reduce((sum, s) => {
+    if (s.billing.status !== 'Active') return sum;
+    return sum + (s.billingBreakdown.baseMonthlyINR || 0) + (s.billingBreakdown.amcMonthlyINR || 0);
   }, 0);
-  const addonMrrINR = schools.reduce((sum, s) => sum + (s.addonMrrINR || 0), 0);
+  const addonMrrINR = schools.reduce((sum, s) => {
+    if (s.billing.status !== 'Active') return sum;
+    return sum + (s.billingBreakdown.addonMonthlyINR || 0);
+  }, 0);
   const mrrINR = baseMrrINR + addonMrrINR;
-  const oneTimeRevenueINR =
-    oneTimeSchools.reduce((sum, s) => sum + (s.billing.amountINR || 0), 0) +
-    schools.reduce((sum, s) => sum + (s.addonOneTimeINR || 0), 0);
+  const trialPipelineMrrINR = schools.reduce((sum, s) => {
+    if (s.billing.status !== 'Trial') return sum;
+    return sum + (s.billingBreakdown.recurringMonthlyExGstINR || 0);
+  }, 0);
+  const oneTimeRevenueINR = schools.reduce(
+    (sum, s) =>
+      sum +
+      (s.billing.status === 'Suspended' ? 0 : s.billingBreakdown.oneTimeExGstINR || 0),
+    0
+  );
   const totalSeats = schools.reduce((sum, s) => sum + (s.billing.seatLimit || 0), 0);
+  const usedSeats = schools.reduce((sum, s) => sum + (s.currentStudentsCount || 0), 0);
 
   const globalModules = Object.fromEntries(
     MODULE_CATALOG.map((m) => [m.id, isModuleGloballyEnabled(m.id)])
@@ -1103,14 +1350,18 @@ export async function getPlatformOverviewInDb() {
     summary: {
       totalSchools: schools.length,
       activeSchools,
+      trialSchools,
+      pendingSchools,
       suspendedSchools,
       subscriptionCount: subscriptionSchools.length,
       oneTimeCount: oneTimeSchools.length,
       baseMrrINR,
       addonMrrINR,
       mrrINR,
+      trialPipelineMrrINR,
       oneTimeRevenueINR,
       totalSeats,
+      usedSeats,
     },
     schools,
   };
@@ -1951,7 +2202,7 @@ function scopeSnapshotForAuth({
       schoolAdminName: cleanSchool.schoolAdminName || 'School Admin Desk',
       schoolAdminEmail: cleanSchool.schoolAdminEmail || 'admin@school.edu.in',
       branding: publicBranding,
-      billing: sanitizeBilling(cleanSchool.billing, {}),
+      billing: formatPublicBilling(cleanSchool.billing),
       modules: normalizeModuleToggles(cleanSchool.modules, {}),
       moduleEntitlements: normalizeModuleEntitlements(cleanSchool.moduleEntitlements, {}),
       activeModules: computeActiveModulesMap(cleanSchool),
@@ -2128,6 +2379,21 @@ export async function createStudentInDb(schoolId, input) {
   const safeSchoolId = cleanString(schoolId, 60);
   const school = await getSchoolRecord(safeSchoolId);
   if (!school) return null;
+
+  const billing = sanitizeBilling(school.billing, {});
+  if (billing.enforceSeatLimit && billing.seatLimit > 0) {
+    const existingStudentRecords =
+      dbMode === 'mongodb'
+        ? await StudentModel.countDocuments({ schoolId: safeSchoolId })
+        : localState.students.filter((s) => s.schoolId === safeSchoolId).length;
+    const totalStudents = (school.baselineStudentCount || 0) + existingStudentRecords;
+    if (totalStudents >= billing.seatLimit) {
+      return {
+        error: `Student seat limit reached (${totalStudents}/${billing.seatLimit}). Upgrade the school plan to enroll more students.`,
+        code: 'SEAT_LIMIT_REACHED',
+      };
+    }
+  }
 
   const name = cleanString(input.name, 80);
   const grade = cleanString(input.grade, 20) || 'X-B';

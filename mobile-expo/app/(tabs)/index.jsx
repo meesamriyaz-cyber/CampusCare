@@ -611,7 +611,10 @@ export default function DashboardScreen() {
                     SCHOOL ADMIN · LICENSE &amp; SETUP
                   </Text>
                   <Text style={styles.heroTitle}>
-                    {activeSchool?.billing?.planName || activeSchool?.plan || 'Campus License'}
+                    {activeSchool?.billing?.planName ||
+                      activeSchool?.billing?.planTier ||
+                      activeSchool?.plan ||
+                      'Campus License'}
                   </Text>
                 </View>
                 <Badge

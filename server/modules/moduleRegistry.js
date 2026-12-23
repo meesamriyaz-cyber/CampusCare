@@ -50,7 +50,7 @@ export const MODULE_CATALOG = [
 ];
 
 export const VALID_MODULE_IDS = MODULE_CATALOG.map((m) => m.id);
-const VALID_CYCLES = new Set(['monthly', 'annual', 'one_time']);
+const VALID_CYCLES = new Set(['monthly', 'quarterly', 'half_yearly', 'annual', 'one_time']);
 
 export function isModuleGloballyEnabled(moduleId) {
   const meta = MODULE_CATALOG.find((m) => m.id === moduleId);
@@ -128,17 +128,26 @@ export function computeActiveModulesMap(school) {
   return active;
 }
 
-export function computeSchoolAddonMrrINR(school) {
-  if ((school?.billing?.status || school?.status) === 'Suspended') return 0;
+export function getBillingCycleMonths(cycle) {
+  if (cycle === 'monthly') return 1;
+  if (cycle === 'quarterly') return 3;
+  if (cycle === 'half_yearly') return 6;
+  if (cycle === 'annual') return 12;
+  return 0;
+}
+
+export function computeSchoolAddonMrrINR(school, { includeTrial = false } = {}) {
+  const status = school?.billing?.status || school?.status;
+  if (status === 'Suspended' || status === 'Pending') return 0;
+  if (status === 'Trial' && !includeTrial) return 0;
   const entitlements = normalizeModuleEntitlements(school?.moduleEntitlements || {});
   let total = 0;
   for (const meta of MODULE_CATALOG) {
     const ent = entitlements[meta.id];
     if (!ent?.licensed) continue;
-    if (ent.billingCycle === 'monthly') {
-      total += ent.priceINR;
-    } else if (ent.billingCycle === 'annual') {
-      total += Math.round(ent.priceINR / 12);
+    const months = getBillingCycleMonths(ent.billingCycle);
+    if (months > 0) {
+      total += Math.round(ent.priceINR / months);
     }
   }
   return total;

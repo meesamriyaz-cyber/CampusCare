@@ -126,6 +126,136 @@ export const LOGO_PRESETS = [
   { id: 'preset:compass', label: 'Scholar Compass' },
 ];
 
+export const BILLING_CYCLE_LABELS = {
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  half_yearly: 'Half-Yearly',
+  annual: 'Annual',
+  one_time: 'One-Time',
+};
+
+export const BILLING_CYCLE_SHORT = {
+  monthly: '₹/mo',
+  quarterly: '₹/qtr',
+  half_yearly: '₹/6 mo',
+  annual: '₹/yr',
+  one_time: 'One-time',
+};
+
+export function getCycleMonths(cycle) {
+  if (cycle === 'monthly') return 1;
+  if (cycle === 'quarterly') return 3;
+  if (cycle === 'half_yearly') return 6;
+  if (cycle === 'annual') return 12;
+  return 0;
+}
+
+export function getPlanDisplayName(billing = {}) {
+  const custom = String(billing.planName || '').trim();
+  if (custom) return custom;
+  return billing.planTier || 'Growth';
+}
+
+export function getBillingCycleLabel(billing = {}) {
+  if (billing.planType === 'one_time' || billing.billingCycle === 'one_time') return 'One-Time';
+  return BILLING_CYCLE_LABELS[billing.billingCycle] || 'Annual';
+}
+
+export function getBillingStatusClasses(status) {
+  if (status === 'Suspended') {
+    return 'bg-light-error-container text-light-on-error-container';
+  }
+  if (status === 'Trial') {
+    return 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200';
+  }
+  if (status === 'Pending') {
+    return 'bg-light-surface-container-high text-light-on-surface-variant dark:bg-dark-surface-container-high dark:text-dark-on-surface-variant';
+  }
+  return 'bg-success-container text-on-success-container';
+}
+
+export function computeBillingBreakdown(billing = {}, moduleEntitlements = {}) {
+  const planType = billing.planType === 'one_time' ? 'one_time' : 'subscription';
+  const billingCycle =
+    planType === 'one_time'
+      ? 'one_time'
+      : ['monthly', 'quarterly', 'half_yearly', 'annual'].includes(billing.billingCycle)
+        ? billing.billingCycle
+        : 'annual';
+  const cycleMonths = getCycleMonths(billingCycle);
+  const baseRawINR = Math.max(0, Math.round(Number(billing.amountINR) || 0));
+  const setupFeeINR = Math.max(0, Math.round(Number(billing.setupFeeINR) || 0));
+  const amcAnnualINR = planType === 'one_time' ? Math.max(0, Math.round(Number(billing.amcAnnualINR) || 0)) : 0;
+  const discountType = ['none', 'flat', 'percent'].includes(billing.discountType)
+    ? billing.discountType
+    : 'none';
+  const discountValueRaw = Math.max(0, Number(billing.discountValue) || 0);
+  const discountValue = discountType === 'percent' ? Math.min(100, discountValueRaw) : Math.round(discountValueRaw);
+  const discountINR =
+    discountType === 'flat'
+      ? Math.min(baseRawINR, discountValue)
+      : discountType === 'percent'
+        ? Math.round((baseRawINR * discountValue) / 100)
+        : 0;
+  const baseNetINR = Math.max(0, baseRawINR - discountINR);
+  const gstRate = Math.min(28, Math.max(0, Number(billing.gstRate) || 0));
+
+  const baseMonthlyINR = cycleMonths > 0 ? Math.round(baseNetINR / cycleMonths) : 0;
+  const amcMonthlyINR = amcAnnualINR > 0 ? Math.round(amcAnnualINR / 12) : 0;
+
+  let addonMonthlyINR = 0;
+  let addonOneTimeINR = 0;
+  let licensedAddonCount = 0;
+  for (const ent of Object.values(moduleEntitlements || {})) {
+    if (!ent?.licensed) continue;
+    licensedAddonCount += 1;
+    const price = Math.max(0, Math.round(Number(ent.priceINR) || 0));
+    const months = getCycleMonths(ent.billingCycle);
+    if (months > 0) {
+      addonMonthlyINR += Math.round(price / months);
+    } else if (ent.billingCycle === 'one_time') {
+      addonOneTimeINR += price;
+    }
+  }
+
+  const recurringMonthlyExGstINR = baseMonthlyINR + addonMonthlyINR + amcMonthlyINR;
+  const recurringMonthlyGstINR = Math.round((recurringMonthlyExGstINR * gstRate) / 100);
+  const recurringMonthlyIncGstINR = recurringMonthlyExGstINR + recurringMonthlyGstINR;
+  const recurringAnnualIncGstINR = recurringMonthlyIncGstINR * 12;
+
+  const oneTimeBaseNetINR = planType === 'one_time' ? baseNetINR : 0;
+  const oneTimeExGstINR = oneTimeBaseNetINR + setupFeeINR + addonOneTimeINR;
+  const oneTimeGstINR = Math.round((oneTimeExGstINR * gstRate) / 100);
+  const oneTimeIncGstINR = oneTimeExGstINR + oneTimeGstINR;
+
+  return {
+    planType,
+    billingCycle,
+    cycleMonths,
+    baseRawINR,
+    discountType,
+    discountValue,
+    discountINR,
+    baseNetINR,
+    gstRate,
+    setupFeeINR,
+    amcAnnualINR,
+    baseMonthlyINR,
+    amcMonthlyINR,
+    addonMonthlyINR,
+    addonOneTimeINR,
+    licensedAddonCount,
+    recurringMonthlyExGstINR,
+    recurringMonthlyGstINR,
+    recurringMonthlyIncGstINR,
+    recurringAnnualIncGstINR,
+    oneTimeBaseNetINR,
+    oneTimeExGstINR,
+    oneTimeGstINR,
+    oneTimeIncGstINR,
+  };
+}
+
 export const PLAN_CATALOG = [
   {
     id: 'starter-monthly',
@@ -133,29 +263,71 @@ export const PLAN_CATALOG = [
     planType: 'subscription',
     billingCycle: 'monthly',
     planTier: 'Starter',
+    planName: 'Starter Monthly',
     amountINR: 6500,
+    setupFeeINR: 0,
+    amcAnnualINR: 0,
+    gstRate: 18,
     seatLimit: 600,
+    staffSeatLimit: 60,
+    busFleetLimit: 4,
+    supportTier: 'Standard',
+    paymentTerms: 'Prepaid',
     renewalDate: 'Monthly Auto-Renew',
   },
   {
     id: 'growth-annual',
-    label: 'Growth Annual Subscription',
+    label: 'Growth Annual',
     planType: 'subscription',
     billingCycle: 'annual',
     planTier: 'Growth',
+    planName: 'Growth Annual',
     amountINR: 96000,
+    setupFeeINR: 10000,
+    amcAnnualINR: 0,
+    gstRate: 18,
     seatLimit: 1500,
+    staffSeatLimit: 150,
+    busFleetLimit: 12,
+    supportTier: 'Priority',
+    paymentTerms: 'Net 15',
     renewalDate: 'Oct 2027',
   },
   {
     id: 'enterprise-onetime',
-    label: 'Enterprise One-Time License',
+    label: 'Enterprise One-Time',
     planType: 'one_time',
     billingCycle: 'one_time',
     planTier: 'Enterprise',
+    planName: 'Enterprise Perpetual',
     amountINR: 240000,
+    setupFeeINR: 0,
+    amcAnnualINR: 24000,
+    gstRate: 18,
     seatLimit: 2500,
+    staffSeatLimit: 0,
+    busFleetLimit: 0,
+    supportTier: 'Dedicated',
+    paymentTerms: '50% Advance',
     renewalDate: 'Perpetual License',
+  },
+  {
+    id: 'custom-blank',
+    label: 'Custom',
+    planType: 'subscription',
+    billingCycle: 'quarterly',
+    planTier: 'Custom',
+    planName: 'Custom Campus Plan',
+    amountINR: 25000,
+    setupFeeINR: 0,
+    amcAnnualINR: 0,
+    gstRate: 0,
+    seatLimit: 500,
+    staffSeatLimit: 0,
+    busFleetLimit: 0,
+    supportTier: 'Priority',
+    paymentTerms: 'Prepaid',
+    renewalDate: 'Quarterly Review',
   },
 ];
 

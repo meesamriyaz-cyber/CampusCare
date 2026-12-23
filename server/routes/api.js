@@ -723,6 +723,9 @@ router.post(
       openingFeeHead: req.body?.openingFeeHead,
       _auth: auth,
     });
+    if (result?.error) {
+      return res.status(403).json({ error: result.error, code: result.code });
+    }
     res.status(201).json(result);
   })
 );
