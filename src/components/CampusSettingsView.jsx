@@ -534,6 +534,8 @@ export function CampusSettingsView() {
               <SchoolLogo
                 logoUrl={branding.logoUrl}
                 primaryColor={branding.primaryColor}
+                logoShape={branding.logoShape}
+                logoFit={branding.logoFit}
                 schoolName={activeSchool?.name}
                 size="md"
               />

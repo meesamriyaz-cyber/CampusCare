@@ -606,11 +606,11 @@ export function CampusProvider({ children }) {
   const activeSchool =
     snapshot?.school || schools.find((s) => s.id === session.schoolId) || DEFAULT_SCHOOL_SUMMARY;
 
-  // Apply white-label CSS variables per active customer school, or reset in SaaS Provider Console
+  // Apply white-label CSS variables, favicon & theme-color per active customer school, or reset in SaaS Provider Console
   useEffect(() => {
     const inProviderConsole =
       session.realm === 'provider' || session.schoolId === 'platform';
-    applyThemeVariables(activeSchool?.branding, inProviderConsole);
+    applyThemeVariables(activeSchool?.branding, inProviderConsole, activeSchool?.name);
     if (typeof document !== 'undefined') {
       document.title = inProviderConsole
         ? `${PROVIDER_NAME} · ${PROVIDER_PLATFORM_NAME}`

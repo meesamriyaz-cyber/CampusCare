@@ -5,6 +5,7 @@ import {
   formatINR,
   getBillingCycleLabel,
   getBillingStatusClasses,
+  getContrastTextColor,
   getPlanDisplayName,
   LOGO_PRESETS,
   PLAN_CATALOG,
@@ -67,6 +68,10 @@ const EMPTY_ONBOARD_FORM = {
     accentColor: '#B44318',
     surfaceTone: 'parchment',
     logoUrl: 'preset:chinar',
+    logoShape: 'rounded',
+    logoFit: 'contain',
+    fontStyle: 'editorial',
+    cornerStyle: 'soft',
     tagline: 'Academic Excellence & Student Care',
   },
   billing: { ...EMPTY_BILLING },
@@ -521,6 +526,8 @@ export function SaaSProviderConsole() {
                           <SchoolLogo
                             logoUrl={school.branding?.logoUrl}
                             primaryColor={school.branding?.primaryColor}
+                            logoShape={school.branding?.logoShape}
+                            logoFit={school.branding?.logoFit}
                             schoolName={school.name}
                             size="md"
                           />
@@ -676,40 +683,86 @@ export function SaaSProviderConsole() {
             </div>
 
             {/* Live White-Label Preview Card */}
-            <div
-              className="rounded-lg border border-light-outline-variant p-gutter-md flex items-center justify-between gap-gutter-sm"
-              style={{
-                backgroundColor:
-                  activePreview.branding?.surfaceTone === 'crisp'
-                    ? '#F8FAFC'
-                    : activePreview.branding?.surfaceTone === 'ivory'
-                      ? '#FCFBF8'
-                      : '#FAF8F5',
-              }}
-            >
-              <div className="flex items-center gap-gutter-sm min-w-0">
-                <SchoolLogo
-                  logoUrl={activePreview.branding?.logoUrl}
-                  primaryColor={activePreview.branding?.primaryColor}
-                  schoolName={activePreview.name || 'School Preview'}
-                  size="lg"
-                />
-                <div className="min-w-0">
-                  <p className="font-headline text-title-md text-[#1A1C1A] truncate">
-                    {activePreview.name || 'New Customer School'}
-                  </p>
-                  <p className="font-body text-body-sm text-[#4B4E4A] truncate">
-                    {activePreview.branding?.tagline || 'Custom School Tagline'}
-                  </p>
+            {(() => {
+              const b = activePreview.branding || {};
+              const primaryHex = /^#[0-9A-Fa-f]{6}$/.test(b.primaryColor || '')
+                ? b.primaryColor
+                : '#143C33';
+              const accentHex = /^#[0-9A-Fa-f]{6}$/.test(b.accentColor || '')
+                ? b.accentColor
+                : '#B44318';
+              const btnRadius = b.cornerStyle === 'crisp' ? '6px' : '9999px';
+              const cardRadius = b.cornerStyle === 'crisp' ? '8px' : '16px';
+              return (
+                <div
+                  className="border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-sm"
+                  style={{
+                    borderRadius: cardRadius,
+                    backgroundColor:
+                      b.surfaceTone === 'crisp'
+                        ? '#F8FAFC'
+                        : b.surfaceTone === 'ivory'
+                          ? '#FCFBF8'
+                          : '#FAF8F5',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <div className="flex items-center gap-gutter-sm min-w-0">
+                      <SchoolLogo
+                        logoUrl={b.logoUrl}
+                        primaryColor={primaryHex}
+                        logoShape={b.logoShape}
+                        logoFit={b.logoFit}
+                        schoolName={activePreview.name || 'School Preview'}
+                        size="lg"
+                      />
+                      <div className="min-w-0">
+                        <p
+                          className="text-title-md text-[#1A1C1A] truncate"
+                          style={{
+                            fontFamily:
+                              b.fontStyle === 'modern'
+                                ? '"Bricolage Grotesque", sans-serif'
+                                : '"Playfair", serif',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {activePreview.name || 'New Customer School'}
+                        </p>
+                        <p className="font-body text-body-sm text-[#4B4E4A] truncate">
+                          {b.tagline || 'Custom School Tagline'}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className="px-gutter-sm py-1 text-white font-body text-[11px] font-semibold shrink-0"
+                      style={{
+                        borderRadius: btnRadius,
+                        backgroundColor: accentHex,
+                        color: getContrastTextColor(accentHex),
+                      }}
+                    >
+                      {activePreview.billing?.planType === 'one_time' ? 'One-Time' : 'Sub'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-gutter-xs border-t border-black/10">
+                    <span className="font-mono text-[10px] text-[#4B4E4A] truncate">
+                      {activePreview.board || 'CBSE'} · {activePreview.district || 'Srinagar'}
+                    </span>
+                    <span
+                      className="px-3 py-1 font-body text-[11px] font-semibold shrink-0"
+                      style={{
+                        borderRadius: btnRadius,
+                        backgroundColor: primaryHex,
+                        color: getContrastTextColor(primaryHex),
+                      }}
+                    >
+                      Sign in preview
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <span
-                className="px-gutter-sm py-1 rounded-full text-white font-body text-label-md shrink-0"
-                style={{ backgroundColor: activePreview.branding?.accentColor || '#B44318' }}
-              >
-                {activePreview.billing?.planType === 'one_time' ? 'One-Time' : 'Sub'}
-              </span>
-            </div>
+              );
+            })()}
 
             <form
               onSubmit={panelMode === 'edit' ? handleSaveEdit : handleOnboardSubmit}
@@ -850,11 +903,31 @@ export function SaaSProviderConsole() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-body text-body-sm text-light-on-surface-variant">
-                      Primary
+                      Primary hex
                     </span>
                     <div className="flex items-center gap-gutter-xs rounded-md border border-light-outline-variant px-2 py-1">
                       <input
                         type="color"
+                        value={
+                          /^#[0-9A-Fa-f]{6}$/.test(activePreview.branding?.primaryColor || '')
+                            ? activePreview.branding.primaryColor
+                            : '#143C33'
+                        }
+                        onChange={(e) =>
+                          setPreviewTarget((prev) => ({
+                            ...prev,
+                            branding: {
+                              ...prev.branding,
+                              primaryColor: e.target.value.toUpperCase(),
+                            },
+                          }))
+                        }
+                        className="w-6 h-6 border-0 bg-transparent cursor-pointer shrink-0"
+                      />
+                      <input
+                        type="text"
+                        maxLength={7}
+                        aria-label="Primary hex color"
                         value={activePreview.branding?.primaryColor || '#143C33'}
                         onChange={(e) =>
                           setPreviewTarget((prev) => ({
@@ -865,21 +938,38 @@ export function SaaSProviderConsole() {
                             },
                           }))
                         }
-                        className="w-6 h-6 border-0 bg-transparent cursor-pointer"
+                        className="w-full min-w-0 bg-transparent font-mono text-[12px] outline-none"
                       />
-                      <span className="font-mono text-mono-sm">
-                        {activePreview.branding?.primaryColor}
-                      </span>
                     </div>
                   </label>
 
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-body text-body-sm text-light-on-surface-variant">
-                      Accent
+                      Accent hex
                     </span>
                     <div className="flex items-center gap-gutter-xs rounded-md border border-light-outline-variant px-2 py-1">
                       <input
                         type="color"
+                        value={
+                          /^#[0-9A-Fa-f]{6}$/.test(activePreview.branding?.accentColor || '')
+                            ? activePreview.branding.accentColor
+                            : '#B44318'
+                        }
+                        onChange={(e) =>
+                          setPreviewTarget((prev) => ({
+                            ...prev,
+                            branding: {
+                              ...prev.branding,
+                              accentColor: e.target.value.toUpperCase(),
+                            },
+                          }))
+                        }
+                        className="w-6 h-6 border-0 bg-transparent cursor-pointer shrink-0"
+                      />
+                      <input
+                        type="text"
+                        maxLength={7}
+                        aria-label="Accent hex color"
                         value={activePreview.branding?.accentColor || '#B44318'}
                         onChange={(e) =>
                           setPreviewTarget((prev) => ({
@@ -890,11 +980,8 @@ export function SaaSProviderConsole() {
                             },
                           }))
                         }
-                        className="w-6 h-6 border-0 bg-transparent cursor-pointer"
+                        className="w-full min-w-0 bg-transparent font-mono text-[12px] outline-none"
                       />
-                      <span className="font-mono text-mono-sm">
-                        {activePreview.branding?.accentColor}
-                      </span>
                     </div>
                   </label>
 
@@ -919,6 +1006,85 @@ export function SaaSProviderConsole() {
                   </label>
                 </div>
 
+                {/* UI Style Controls: Logo Shape, Fit, Typography & Corners */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-xs">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-[11px] text-light-on-surface-variant">
+                      Logo shape
+                    </span>
+                    <select
+                      value={activePreview.branding?.logoShape || 'rounded'}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          branding: { ...prev.branding, logoShape: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-[12px]"
+                    >
+                      <option value="rounded">Rounded square</option>
+                      <option value="circle">Circle</option>
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-[11px] text-light-on-surface-variant">
+                      Logo fit
+                    </span>
+                    <select
+                      value={activePreview.branding?.logoFit || 'contain'}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          branding: { ...prev.branding, logoFit: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-[12px]"
+                    >
+                      <option value="contain">Fit crest</option>
+                      <option value="cover">Fill crop</option>
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-[11px] text-light-on-surface-variant">
+                      Typography
+                    </span>
+                    <select
+                      value={activePreview.branding?.fontStyle || 'editorial'}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          branding: { ...prev.branding, fontStyle: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-[12px]"
+                    >
+                      <option value="editorial">Editorial Serif</option>
+                      <option value="modern">Modern Sans</option>
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-body text-[11px] text-light-on-surface-variant">
+                      Corners
+                    </span>
+                    <select
+                      value={activePreview.branding?.cornerStyle || 'soft'}
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          branding: { ...prev.branding, cornerStyle: e.target.value },
+                        }))
+                      }
+                      className="rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-[12px]"
+                    >
+                      <option value="soft">Soft</option>
+                      <option value="crisp">Crisp</option>
+                    </select>
+                  </label>
+                </div>
+
                 <label className="flex flex-col gap-gutter-xs">
                   <span className="font-body text-body-sm text-light-on-surface-variant">
                     School header tagline
@@ -936,9 +1102,52 @@ export function SaaSProviderConsole() {
                   />
                 </label>
 
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-body text-body-sm text-light-on-surface-variant">
+                    Custom HTTPS logo URL (optional)
+                  </span>
+                  <div className="flex items-center gap-gutter-xs">
+                    <input
+                      type="url"
+                      placeholder="https://school.edu.in/logo.png"
+                      value={
+                        typeof activePreview.branding?.logoUrl === 'string' &&
+                        /^https:\/\//i.test(activePreview.branding.logoUrl)
+                          ? activePreview.branding.logoUrl
+                          : ''
+                      }
+                      onChange={(e) =>
+                        setPreviewTarget((prev) => ({
+                          ...prev,
+                          branding: {
+                            ...prev.branding,
+                            logoUrl: e.target.value.trim() || 'preset:chinar',
+                          },
+                        }))
+                      }
+                      className="flex-1 min-w-0 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-xs font-mono text-[12px]"
+                    />
+                    {typeof activePreview.branding?.logoUrl === 'string' &&
+                      !activePreview.branding.logoUrl.startsWith('preset:') && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewTarget((prev) => ({
+                              ...prev,
+                              branding: { ...prev.branding, logoUrl: 'preset:chinar' },
+                            }))
+                          }
+                          className="px-gutter-sm py-1 rounded-md border border-light-outline-variant font-body text-[11px] text-light-on-surface-variant hover:text-light-error cursor-pointer shrink-0"
+                        >
+                          Clear
+                        </button>
+                      )}
+                  </div>
+                </label>
+
                 <div className="flex flex-col gap-gutter-xs">
                   <span className="font-body text-body-sm text-light-on-surface-variant">
-                    School emblem preset or custom PNG/JPEG upload
+                    School emblem preset or PNG/JPEG/WebP upload (max 160 KB)
                   </span>
                   <div className="flex flex-wrap items-center gap-gutter-xs">
                     {LOGO_PRESETS.map((lp) => {

@@ -19,6 +19,7 @@ import {
   EmptyState,
   HeroCard,
 } from '../../src/components/UI';
+import { SchoolLogo } from '../../src/components/SchoolLogo';
 import {
   computeFeeSummary,
   formatINR,
@@ -337,11 +338,14 @@ export default function DashboardScreen() {
       {/* Top App Bar */}
       <View style={[styles.topBar, { borderBottomColor: colors.border }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-          <View style={[styles.brandBadge, { backgroundColor: colors.primary }]}>
-            <Text style={styles.brandText}>
-              {getInitials(activeSchool?.shortName || activeSchool?.name)}
-            </Text>
-          </View>
+          <SchoolLogo
+            logoUrl={activeSchool?.branding?.logoUrl}
+            primaryColor={activeSchool?.branding?.primaryColor || colors.primary}
+            logoShape={activeSchool?.branding?.logoShape}
+            logoFit={activeSchool?.branding?.logoFit}
+            size={38}
+            borderColor={colors.border}
+          />
           <View style={{ flex: 1 }}>
             <Text style={[styles.schoolName, { color: colors.text }]} numberOfLines={1}>
               {activeSchool?.shortName || activeSchool?.name || 'CampusCare'}

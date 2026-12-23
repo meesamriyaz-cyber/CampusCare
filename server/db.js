@@ -614,6 +614,10 @@ const DEFAULT_BRANDING = {
   accentColor: '#B44318',
   surfaceTone: 'parchment',
   logoUrl: 'preset:chinar',
+  logoShape: 'rounded',
+  logoFit: 'contain',
+  fontStyle: 'editorial',
+  cornerStyle: 'soft',
   tagline: 'Academic Excellence & Student Care',
 };
 
@@ -658,7 +662,7 @@ function sanitizeLogoUrl(val, fallback = 'preset:chinar') {
   if (/^preset:(chinar|crest|lotus|book|compass)$/.test(trimmed)) {
     return trimmed;
   }
-  if (/^https:\/\/[^\s<>"']{4,280}$/i.test(trimmed)) {
+  if (/^https:\/\/[^\s<>"']{4,500}$/i.test(trimmed)) {
     return trimmed;
   }
   // Safe raster Data URLs only (reject SVG to prevent embedded scripts)
@@ -677,6 +681,10 @@ function sanitizeBranding(input = {}, current = {}) {
       ? input.surfaceTone
       : base.surfaceTone,
     logoUrl: sanitizeLogoUrl(input.logoUrl, base.logoUrl),
+    logoShape: ['rounded', 'circle'].includes(input.logoShape) ? input.logoShape : base.logoShape,
+    logoFit: ['contain', 'cover'].includes(input.logoFit) ? input.logoFit : base.logoFit,
+    fontStyle: ['editorial', 'modern'].includes(input.fontStyle) ? input.fontStyle : base.fontStyle,
+    cornerStyle: ['soft', 'crisp'].includes(input.cornerStyle) ? input.cornerStyle : base.cornerStyle,
     tagline: cleanString(input.tagline, 100) || base.tagline,
   };
 }

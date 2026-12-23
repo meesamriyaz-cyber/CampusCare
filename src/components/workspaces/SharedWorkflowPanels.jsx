@@ -304,6 +304,8 @@ export function ReceiptModal({ invoice, school, onClose }) {
             <SchoolLogo
               logoUrl={branding.logoUrl}
               primaryColor={branding.primaryColor}
+              logoShape={branding.logoShape}
+              logoFit={branding.logoFit}
               schoolName={school?.name}
               size="md"
             />
@@ -471,6 +473,8 @@ export function AcknowledgmentModal({ invoice, school, onClose }) {
             <SchoolLogo
               logoUrl={branding.logoUrl}
               primaryColor={branding.primaryColor}
+              logoShape={branding.logoShape}
+              logoFit={branding.logoFit}
               schoolName={school?.name}
               size="md"
             />

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useCampus } from '../context/CampusContext';
+import { getContrastTextColor } from '../data/campusData';
 import { SchoolLogo } from './SchoolLogo';
 import {
   PROVIDER_EMAIL,
@@ -178,7 +179,10 @@ export function SignInView() {
           aria-label="CampusCare portal context"
           style={
             isSchoolMode && schoolBrand.primaryColor
-              ? { backgroundColor: schoolBrand.primaryColor, color: '#FFFFFF' }
+              ? {
+                  backgroundColor: schoolBrand.primaryColor,
+                  color: getContrastTextColor(schoolBrand.primaryColor),
+                }
               : undefined
           }
           className="hidden md:flex md:col-span-5 bg-light-primary text-light-on-primary p-gutter-xl flex-col justify-between gap-gutter-xl transition-colors"
@@ -205,10 +209,12 @@ export function SignInView() {
                 <SchoolLogo
                   logoUrl={schoolBrand.logoUrl}
                   primaryColor={schoolBrand.accentColor || '#B44318'}
+                  logoShape={schoolBrand.logoShape}
+                  logoFit={schoolBrand.logoFit}
                   schoolName={selectedSchoolSummary?.name}
-                  size="md"
+                  size="lg"
                 />
-                <span className="font-headline text-headline-md text-white truncate">
+                <span className="font-headline text-headline-md text-current truncate">
                   {selectedSchoolSummary?.shortName || 'School Portal'}
                 </span>
               </>
@@ -350,6 +356,8 @@ export function SignInView() {
                 <SchoolLogo
                   logoUrl={schoolBrand.logoUrl}
                   primaryColor={schoolBrand.primaryColor}
+                  logoShape={schoolBrand.logoShape}
+                  logoFit={schoolBrand.logoFit}
                   schoolName={selectedSchoolSummary?.name}
                   size="md"
                 />
@@ -490,7 +498,10 @@ export function SignInView() {
                   disabled={submitting}
                   style={
                     schoolBrand.primaryColor
-                      ? { backgroundColor: schoolBrand.primaryColor, color: '#FFFFFF' }
+                      ? {
+                          backgroundColor: schoolBrand.primaryColor,
+                          color: getContrastTextColor(schoolBrand.primaryColor),
+                        }
                       : undefined
                   }
                   className="w-full py-gutter-sm rounded-full bg-light-primary text-light-on-primary font-body text-label-lg cursor-pointer hover:opacity-95 disabled:opacity-70"

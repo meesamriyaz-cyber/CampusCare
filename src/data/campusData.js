@@ -392,6 +392,11 @@ const SURFACE_TONES = {
   },
 };
 
+export function getContrastTextColor(hex) {
+  if (!/^#[0-9A-Fa-f]{6}$/.test(hex || '')) return '#FFFFFF';
+  return relativeLuminance(hex) > 0.42 ? '#0F172A' : '#FFFFFF';
+}
+
 const THEME_VAR_NAMES = [
   '--color-light-primary',
   '--color-light-on-primary',
@@ -410,13 +415,50 @@ const THEME_VAR_NAMES = [
   '--color-dark-primary-container',
   '--color-dark-on-primary-container',
   '--color-dark-secondary',
+  '--font-display',
+  '--radius-sm',
+  '--radius-md',
+  '--radius-lg',
+  '--radius-xl',
 ];
 
-export function applyThemeVariables(branding, isProviderRealm = false) {
+function buildFaviconDataUrl(primaryColor, schoolName = 'S') {
+  const safeColor = /^#[0-9A-Fa-f]{6}$/.test(primaryColor || '') ? primaryColor : '#143C33';
+  const fg = getContrastTextColor(safeColor);
+  const initial = String(schoolName || 'S').trim().slice(0, 1).toUpperCase() || 'S';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${safeColor}"/><text x="32" y="42" font-family="system-ui,sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="${fg}">${initial}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function setDocumentFavicon(href) {
+  if (typeof document === 'undefined') return;
+  let link = document.querySelector("link[rel='icon']");
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'icon';
+    document.head.appendChild(link);
+  }
+  link.href = href;
+}
+
+function setDocumentThemeColor(color) {
+  if (typeof document === 'undefined') return;
+  let meta = document.querySelector("meta[name='theme-color']");
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+  }
+  meta.content = color;
+}
+
+export function applyThemeVariables(branding, isProviderRealm = false, schoolName = '') {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   if (isProviderRealm || !branding) {
     THEME_VAR_NAMES.forEach((name) => root.style.removeProperty(name));
+    setDocumentFavicon('/cutting-edge-logo.png');
+    setDocumentThemeColor('#143C33');
     return;
   }
 
@@ -427,7 +469,7 @@ export function applyThemeVariables(branding, isProviderRealm = false) {
     ? branding.accentColor
     : '#B44318';
 
-  const onPrimary = relativeLuminance(primary) > 0.42 ? '#0F172A' : '#FFFFFF';
+  const onPrimary = getContrastTextColor(primary);
   const primaryContainer = mixHex(primary, '#FFFFFF', 0.14);
   const onPrimaryContainer = mixHex(primary, '#FFFFFF', 0.8);
   const onSecondary = relativeLuminance(secondary) > 0.45 ? '#0F172A' : '#FFFFFF';
@@ -457,6 +499,30 @@ export function applyThemeVariables(branding, isProviderRealm = false) {
   root.style.setProperty('--color-dark-primary-container', darkPrimaryContainer);
   root.style.setProperty('--color-dark-on-primary-container', darkOnPrimaryContainer);
   root.style.setProperty('--color-dark-secondary', darkSecondary);
+
+  if (branding.fontStyle === 'modern') {
+    root.style.setProperty('--font-display', '"Bricolage Grotesque", sans-serif');
+  } else {
+    root.style.removeProperty('--font-display');
+  }
+
+  if (branding.cornerStyle === 'crisp') {
+    root.style.setProperty('--radius-sm', '4px');
+    root.style.setProperty('--radius-md', '6px');
+    root.style.setProperty('--radius-lg', '10px');
+    root.style.setProperty('--radius-xl', '12px');
+  } else {
+    root.style.removeProperty('--radius-sm');
+    root.style.removeProperty('--radius-md');
+    root.style.removeProperty('--radius-lg');
+    root.style.removeProperty('--radius-xl');
+  }
+
+  const isCustomRaster =
+    typeof branding.logoUrl === 'string' &&
+    /^(https:\/\/|data:image\/(png|jpeg|jpg|webp);base64,)/i.test(branding.logoUrl);
+  setDocumentFavicon(isCustomRaster ? branding.logoUrl : buildFaviconDataUrl(primary, schoolName));
+  setDocumentThemeColor(primary);
 }
 
 export function getSchoolRoleProfiles(school, primaryStudent = null) {
