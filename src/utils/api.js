@@ -1,6 +1,14 @@
-const RAW_API_BASE = String(import.meta.env?.VITE_API_BASE_URL || '')
-  .trim()
-  .replace(/\/+$/, '');
+function normalizeApiBase(rawValue) {
+  let value = String(rawValue || '').trim();
+  if (!value) return '';
+  if (!/^https?:\/\//i.test(value) && !value.startsWith('/')) {
+    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(value);
+    value = `${isLocal ? 'http' : 'https'}://${value}`;
+  }
+  return value.replace(/\/+$/, '').replace(/\/api$/i, '');
+}
+
+const RAW_API_BASE = normalizeApiBase(import.meta.env?.VITE_API_BASE_URL);
 
 export function getApiBaseUrl() {
   return RAW_API_BASE;

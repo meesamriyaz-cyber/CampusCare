@@ -1,8 +1,10 @@
+import cuttingEdgeLogo from '../assets/cutting-edge-logo.png';
+
 export const PROVIDER_NAME = 'Cutting Edge Enterprise';
 export const PROVIDER_PLATFORM_NAME = 'CampusCare Cloud';
 export const PROVIDER_FRONTEND_URL = 'https://schools.cuttingedge-enterprises.in';
 export const PROVIDER_FRONTEND_HOST = 'schools.cuttingedge-enterprises.in';
-export const PROVIDER_LOGO_URL = '/assets/aistudio/cutting_logo_62b5b437.png';
+export const PROVIDER_LOGO_URL = cuttingEdgeLogo;
 
 export function buildSchoolPortalUrl(schoolId) {
   const cleanBase = PROVIDER_FRONTEND_URL.replace(/\/+$/, '');

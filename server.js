@@ -27,19 +27,22 @@ async function startServer() {
 
   const DEFAULT_ALLOWED_ORIGINS = ['https://schools.cuttingedge-enterprises.in'];
   const allowedOrigins = Array.from(
-    new Set([
-      ...DEFAULT_ALLOWED_ORIGINS,
-      ...(process.env.FRONTEND_URL || '')
-        .split(',')
-        .map((origin) => origin.trim().replace(/\/+$/, ''))
-        .filter(Boolean),
-    ])
+    new Set(
+      [
+        ...DEFAULT_ALLOWED_ORIGINS,
+        ...(process.env.FRONTEND_URL || '')
+          .split(',')
+          .map((origin) => origin.trim().replace(/\/+$/, '').toLowerCase())
+          .filter(Boolean),
+      ].map((origin) => origin.toLowerCase())
+    )
   );
 
   app.use((req, res, next) => {
-    const requestOrigin = (req.headers.origin || '').trim().replace(/\/+$/, '');
-    if (requestOrigin && allowedOrigins.includes(requestOrigin)) {
-      res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+    const rawOrigin = (req.headers.origin || '').trim().replace(/\/+$/, '');
+    const normalizedOrigin = rawOrigin.toLowerCase();
+    if (rawOrigin && allowedOrigins.includes(normalizedOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', rawOrigin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
       res.setHeader(

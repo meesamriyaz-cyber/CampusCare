@@ -128,7 +128,24 @@ export function CampusProvider({ children }) {
     if (tokenRef.current) {
       headers.Authorization = `Bearer ${tokenRef.current}`;
     }
-    const res = await fetch(resolveApiUrl(path), { ...options, headers });
+    const targetUrl = resolveApiUrl(path);
+    let res;
+    try {
+      res = await fetch(targetUrl, { ...options, headers });
+    } catch (networkErr) {
+      let targetOrigin = '';
+      try {
+        targetOrigin = new URL(targetUrl, window.location.origin).origin;
+      } catch {
+        targetOrigin = targetUrl;
+      }
+      const err = new Error(
+        `Cannot reach API server (${targetOrigin}). Check VITE_API_BASE_URL, Render backend status, and CORS settings.`
+      );
+      err.cause = networkErr;
+      err.status = 0;
+      throw err;
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(data.error || 'Request failed');
