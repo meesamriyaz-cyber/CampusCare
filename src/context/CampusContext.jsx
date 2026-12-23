@@ -560,6 +560,10 @@ export function CampusProvider({ children }) {
         if (payload.type === 'workspace:updated') {
           queryClient.invalidateQueries({ queryKey: ['workspace', schoolIdForSocket] });
         }
+
+        if (payload.type === 'transport:ping' || payload.type === 'transport:updated') {
+          queryClient.invalidateQueries({ queryKey: ['transport', schoolIdForSocket] });
+        }
       };
 
       socket.onclose = (ev) => {

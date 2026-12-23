@@ -30,6 +30,7 @@ export const NAV_ITEMS_BY_ROLE = {
     { id: 'overview', label: 'School Admin' },
     { id: 'settings', label: 'School Setup' },
     { id: 'students', label: 'Directory' },
+    { id: 'transport', label: 'Fleet GPS' }, // [TRANSPORT_MODULE]
     { id: 'messages', label: 'Messages' },
     { id: 'care', label: 'Gate & Fleet' },
   ],
@@ -39,6 +40,7 @@ export const NAV_ITEMS_BY_ROLE = {
     { id: 'timetable', label: 'Timetable' },
     { id: 'fees', label: 'Fees' },
     { id: 'accounting', label: 'Accounts & GST' }, // [ACCOUNTING_MODULE]
+    { id: 'transport', label: 'Fleet GPS' }, // [TRANSPORT_MODULE]
     { id: 'messages', label: 'Messages' },
     { id: 'care', label: 'Care Desk' },
   ],
@@ -47,6 +49,7 @@ export const NAV_ITEMS_BY_ROLE = {
     { id: 'attendance-roll', label: 'Class Roll' },
     { id: 'gradebook', label: 'Gradebook' },
     { id: 'timetable', label: 'Timetable' },
+    { id: 'transport', label: 'Fleet GPS' }, // [TRANSPORT_MODULE]
     { id: 'messages', label: 'Messages' },
     { id: 'students', label: 'Students' },
   ],
@@ -54,6 +57,7 @@ export const NAV_ITEMS_BY_ROLE = {
     { id: 'overview', label: 'Accounts Desk' },
     { id: 'fees', label: 'Fee Ledger' },
     { id: 'accounting', label: 'Accounts & GST' }, // [ACCOUNTING_MODULE]
+    { id: 'transport', label: 'Fleet GPS' }, // [TRANSPORT_MODULE]
     { id: 'students', label: 'Students' },
     { id: 'messages', label: 'Messages' },
     { id: 'care', label: 'Care Desk' },
@@ -70,6 +74,7 @@ export const NAV_ITEMS_BY_ROLE = {
     { id: 'gradebook', label: 'Report Card' },
     { id: 'timetable', label: 'Schedule' },
     { id: 'fees', label: 'Fees & Slips' },
+    { id: 'transport', label: 'Fleet GPS' }, // [TRANSPORT_MODULE]
     { id: 'messages', label: 'Messages' },
     { id: 'care', label: 'Bus & Care' },
   ],

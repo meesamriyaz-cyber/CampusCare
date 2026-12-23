@@ -10,6 +10,7 @@ import { attachMessagingWebSocket } from './server/wsHub.js';
 import { mountAiChat } from './server/modules/ai-chat/index.js'; // [AI_CHAT_MODULE]
 import { mountPayments, mountPaymentsRawWebhook } from './server/modules/payments/index.js'; // [PAYMENTS_MODULE]
 import { mountAccounting } from './server/modules/accounting/index.js'; // [ACCOUNTING_MODULE]
+import { mountTransport } from './server/modules/transport/index.js'; // [TRANSPORT_MODULE]
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +80,7 @@ async function startServer() {
   mountAiChat(app); // [AI_CHAT_MODULE]
   mountPayments(app); // [PAYMENTS_MODULE]
   mountAccounting(app); // [ACCOUNTING_MODULE]
+  mountTransport(app); // [TRANSPORT_MODULE]
   app.use('/api', apiRouter);
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });

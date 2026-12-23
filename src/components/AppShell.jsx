@@ -61,8 +61,11 @@ export function AppShell({ children }) {
   const profileLabel = fallbackProfile.label;
   const profileInitials = getInitials(profileName, fallbackProfile.initials);
   const accountingModuleActive = isSchoolModuleActive(activeSchool, 'accounting');
+  const transportModuleActive = isSchoolModuleActive(activeSchool, 'transport');
   const navItems = (NAV_ITEMS_BY_ROLE[role] || NAV_ITEMS_BY_ROLE.student).filter(
-    (item) => item.id !== 'accounting' || accountingModuleActive // [ACCOUNTING_MODULE]
+    (item) =>
+      (item.id !== 'accounting' || accountingModuleActive) && // [ACCOUNTING_MODULE]
+      (item.id !== 'transport' || transportModuleActive) // [TRANSPORT_MODULE]
   );
   const openTriageCount = triageItems.filter((t) => !t.nudged).length;
   const scopedNotifications = [

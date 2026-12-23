@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import { AttendanceRollView } from './components/AttendanceRollView';
 import { CampusSettingsView } from './components/CampusSettingsView';
@@ -15,9 +15,17 @@ import { TimetableView } from './components/TimetableView';
 import { CampusProvider, useCampus } from './context/CampusContext';
 import { SupportChatWidget } from './modules/ai-chat'; // [AI_CHAT_MODULE]
 import { AccountingSuiteView } from './modules/accounting'; // [ACCOUNTING_MODULE]
+import { TransportFleetView } from './modules/transport'; // [TRANSPORT_MODULE]
 
 function WorkspaceRouter() {
   const { view, role, realm, authenticated, activeSchool, apiRequest, toast } = useCampus();
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuota = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
 
   const renderView = () => {
     switch (view) {
@@ -35,6 +43,8 @@ function WorkspaceRouter() {
         return <FeesView />;
       case 'accounting': // [ACCOUNTING_MODULE]
         return <AccountingSuiteView />;
+      case 'transport': // [TRANSPORT_MODULE]
+        return <TransportFleetView />;
       case 'care':
         return <CareDeskView />;
       case 'messages':
@@ -49,6 +59,22 @@ function WorkspaceRouter() {
 
   return (
     <>
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       {!authenticated || view === 'signin' ? (
         <SignInView />
       ) : role === 'saas_admin' || realm === 'provider' ? (
