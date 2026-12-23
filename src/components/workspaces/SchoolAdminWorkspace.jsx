@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { formatINR, getSchoolRoleProfiles, ROLE_META } from '../../data/campusData';
+import {
+  computeBillingBreakdown,
+  formatINR,
+  getBillingCycleLabel,
+  getBillingStatusClasses,
+  getPlanDisplayName,
+  getSchoolRoleProfiles,
+  ROLE_META,
+} from '../../data/campusData';
 import { useCampus } from '../../context/CampusContext';
 import { SchoolLogo } from '../SchoolLogo';
 import { downloadSafeCsv } from '../../utils/csv';
@@ -85,6 +93,12 @@ export function SchoolAdminWorkspace() {
     renewalDate: 'Oct 2027',
     seatLimit: 1500,
   };
+  const billingBreakdown = computeBillingBreakdown(
+    billing,
+    activeSchool?.moduleEntitlements || {}
+  );
+  const planTitle = getPlanDisplayName(billing);
+  const cycleLabel = getBillingCycleLabel(billing);
   const branding = activeSchool?.branding || {};
 
   const configuredCount = schoolUsers.filter((u) => u.hasPassword).length;
@@ -337,14 +351,27 @@ export function SchoolAdminWorkspace() {
       {/* School Summary & Commercial Contract KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
         <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
-          <span className="font-body text-body-sm text-light-on-surface-variant">
-            SaaS license plan
-          </span>
+          <div className="flex items-center justify-between gap-gutter-xs">
+            <span className="font-body text-body-sm text-light-on-surface-variant">
+              SaaS license plan
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full font-body text-[11px] ${getBillingStatusClasses(
+                billing.status || 'Active'
+              )}`}
+            >
+              {billing.status || 'Active'}
+            </span>
+          </div>
           <p className="font-headline text-headline-lg text-light-primary dark:text-dark-primary">
-            {billing.planTier} ({billing.planType === 'one_time' ? 'One-Time' : billing.billingCycle})
+            {planTitle} ({cycleLabel})
           </p>
           <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-            {formatINR(billing.amountINR)} · {billing.renewalDate}
+            {formatINR(billingBreakdown.baseNetINR)}
+            {billingBreakdown.gstRate > 0 ? ` +${billingBreakdown.gstRate}% GST` : ''} ·{' '}
+            {billing.status === 'Trial' && billing.trialEndsAt
+              ? `Trial ends ${billing.trialEndsAt}`
+              : billing.renewalIsoDate || billing.renewalDate}
           </span>
         </article>
 
@@ -1077,27 +1104,70 @@ export function SchoolAdminWorkspace() {
               Tenant license &amp; branding
             </h2>
             <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant font-body text-body-sm">
-              <div className="py-gutter-xs flex justify-between">
-                <span className="text-light-on-surface-variant">Plan tier</span>
+              <div className="py-gutter-xs flex justify-between gap-2">
+                <span className="text-light-on-surface-variant">Plan</span>
+                <span className="font-medium text-light-on-surface dark:text-dark-on-surface text-right">
+                  {planTitle} ({cycleLabel})
+                </span>
+              </div>
+              <div className="py-gutter-xs flex justify-between gap-2">
+                <span className="text-light-on-surface-variant">Base contract fee</span>
+                <span className="font-mono text-mono-sm tabular-nums text-right">
+                  {formatINR(billingBreakdown.baseNetINR)}
+                  {billingBreakdown.discountINR > 0
+                    ? ` (after ${formatINR(billingBreakdown.discountINR)} disc.)`
+                    : ''}
+                  {billingBreakdown.gstRate > 0 ? ` +${billingBreakdown.gstRate}% GST` : ''}
+                </span>
+              </div>
+              {billingBreakdown.licensedAddonCount > 0 && (
+                <div className="py-gutter-xs flex justify-between gap-2">
+                  <span className="text-light-on-surface-variant">
+                    Add-on modules ({billingBreakdown.licensedAddonCount})
+                  </span>
+                  <span className="font-mono text-mono-sm tabular-nums">
+                    {formatINR(billingBreakdown.addonMonthlyINR)} / mo eq.
+                  </span>
+                </div>
+              )}
+              <div className="py-gutter-xs flex justify-between gap-2">
+                <span className="text-light-on-surface-variant">
+                  {billing.status === 'Trial' ? 'Trial ends' : 'Renewal / Term'}
+                </span>
+                <span className="font-mono text-mono-sm text-right">
+                  {billing.status === 'Trial' && billing.trialEndsAt
+                    ? billing.trialEndsAt
+                    : billing.renewalIsoDate || billing.renewalDate}
+                </span>
+              </div>
+              <div className="py-gutter-xs flex justify-between gap-2">
+                <span className="text-light-on-surface-variant">Seat &amp; staff limits</span>
+                <span className="font-mono text-mono-sm tabular-nums text-right">
+                  {Number(billing.seatLimit || 1500).toLocaleString('en-IN')} students
+                  {billing.staffSeatLimit > 0 ? ` · ${billing.staffSeatLimit} staff` : ''}
+                </span>
+              </div>
+              <div className="py-gutter-xs flex justify-between gap-2">
+                <span className="text-light-on-surface-variant">Support tier</span>
                 <span className="font-medium text-light-on-surface dark:text-dark-on-surface">
-                  {billing.planTier} ({billing.planType === 'one_time' ? 'One-Time' : billing.billingCycle})
+                  {billing.supportTier || 'Standard'}
                 </span>
               </div>
-              <div className="py-gutter-xs flex justify-between">
-                <span className="text-light-on-surface-variant">Contract fee</span>
-                <span className="font-mono text-mono-sm tabular-nums">{formatINR(billing.amountINR)}</span>
-              </div>
-              <div className="py-gutter-xs flex justify-between">
-                <span className="text-light-on-surface-variant">Renewal / Term</span>
-                <span className="font-mono text-mono-sm">{billing.renewalDate}</span>
-              </div>
-              <div className="py-gutter-xs flex justify-between">
-                <span className="text-light-on-surface-variant">Seat limit</span>
-                <span className="font-mono text-mono-sm tabular-nums">
-                  {Number(billing.seatLimit || 1500).toLocaleString('en-IN')}
-                </span>
-              </div>
-              <div className="py-gutter-xs flex justify-between">
+              {billing.contractRef && (
+                <div className="py-gutter-xs flex justify-between gap-2">
+                  <span className="text-light-on-surface-variant">Contract ref</span>
+                  <span className="font-mono text-mono-sm">{billing.contractRef}</span>
+                </div>
+              )}
+              {billing.includedFeatures && (
+                <div className="py-gutter-xs flex flex-col gap-0.5">
+                  <span className="text-light-on-surface-variant">Included features</span>
+                  <span className="text-light-on-surface dark:text-dark-on-surface">
+                    {billing.includedFeatures}
+                  </span>
+                </div>
+              )}
+              <div className="py-gutter-xs flex justify-between gap-2">
                 <span className="text-light-on-surface-variant">Portal URL slug</span>
                 <span className="font-mono text-mono-sm">/{activeSchool?.id}</span>
               </div>

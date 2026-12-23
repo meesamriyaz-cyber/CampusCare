@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { formatINR, ROLE_META } from '../data/campusData';
+import {
+  computeBillingBreakdown,
+  formatINR,
+  getBillingCycleLabel,
+  getPlanDisplayName,
+  ROLE_META,
+} from '../data/campusData';
 import { isSchoolModuleLicensed, MODULE_CATALOG } from '../data/moduleCatalog';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
@@ -64,6 +70,12 @@ export function CampusSettingsView() {
     renewalDate: 'Oct 2027',
     seatLimit: 1500,
   };
+  const billingBreakdown = computeBillingBreakdown(
+    billing,
+    activeSchool?.moduleEntitlements || {}
+  );
+  const planTitle = getPlanDisplayName(billing);
+  const cycleLabel = getBillingCycleLabel(billing);
   const isSchoolAdmin = role === 'school_admin';
   const configuredUsers = schoolUsers.filter((u) => u.hasPassword).length;
 
@@ -539,11 +551,25 @@ export function CampusSettingsView() {
             </p>
             <div className="pt-gutter-xs border-t border-white/15 flex flex-col gap-gutter-xs font-mono text-mono-sm">
               <span>
-                Plan: {billing.planTier} ({billing.planType === 'one_time' ? 'One-Time License' : `${billing.billingCycle} subscription`})
+                Plan: {planTitle} ({cycleLabel}) · {billing.status || 'Active'}
               </span>
               <span>
-                Fee: {formatINR(billing.amountINR)} · Seats: {Number(billing.seatLimit || 1500).toLocaleString('en-IN')} · {billing.renewalDate}
+                Fee: {formatINR(billingBreakdown.baseNetINR)}
+                {billingBreakdown.gstRate > 0 ? ` +${billingBreakdown.gstRate}% GST` : ''} · Seats:{' '}
+                {Number(billing.seatLimit || 1500).toLocaleString('en-IN')}
+                {billing.staffSeatLimit > 0 ? ` (${billing.staffSeatLimit} staff)` : ''}
               </span>
+              <span>
+                {billing.status === 'Trial' && billing.trialEndsAt
+                  ? `Trial ends: ${billing.trialEndsAt}`
+                  : `Term: ${billing.renewalIsoDate || billing.renewalDate}`}{' '}
+                · Support: {billing.supportTier || 'Standard'}
+              </span>
+              {billing.includedFeatures && (
+                <span className="font-body text-[12px] text-light-on-primary-container">
+                  Includes: {billing.includedFeatures}
+                </span>
+              )}
               <div className="flex items-center gap-gutter-xs pt-1">
                 <span>Theme swatches:</span>
                 <span
