@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
-import { AI_CHAT_ENV_ENABLED, buildWsUrl } from '../config';
+import {
+  AI_CHAT_ENV_ENABLED,
+  buildWsUrl,
+  PAYMENTS_ENV_ENABLED,
+  TRANSPORT_ENV_ENABLED,
+} from '../config';
 import { apiRequest } from '../lib/api';
 import { isMobileModuleActive } from '../lib/modules';
 import { startMobileRazorpayPayment } from '../lib/payments';
@@ -37,7 +42,11 @@ export function MobileCampusProvider({ children }) {
   const [contacts, setContacts] = useState([]);
   const [wsConnected, setWsConnected] = useState(false);
   const [lastWsEvent, setLastWsEvent] = useState(null);
-  const [aiChatEnabled, setAiChatEnabled] = useState(AI_CHAT_ENV_ENABLED);
+  const [aiChatServerEnabled, setAiChatServerEnabled] = useState(AI_CHAT_ENV_ENABLED);
+  const [paymentsServerEnabled, setPaymentsServerEnabled] = useState(PAYMENTS_ENV_ENABLED);
+  const [transportServerEnabled, setTransportServerEnabled] = useState(TRANSPORT_ENV_ENABLED);
+  const [transportData, setTransportData] = useState(null);
+  const [transportLoading, setTransportLoading] = useState(false);
 
   const tokenRef = useRef('');
   const toastTimerRef = useRef(null);
@@ -98,7 +107,24 @@ export function MobileCampusProvider({ children }) {
     }
   }, []);
 
-  // Boot session from encrypted SecureStore + fetch school list & AI chat toggle
+  const refreshTransport = useCallback(async (activeToken = tokenRef.current) => {
+    if (!activeToken) return null;
+    setTransportLoading(true);
+    try {
+      const data = await apiRequest('/api/transport/overview', { token: activeToken });
+      setTransportData(data);
+      return data;
+    } catch (err) {
+      if (err?.status === 403 || err?.status === 404) {
+        setTransportData(null);
+      }
+      return null;
+    } finally {
+      setTransportLoading(false);
+    }
+  }, []);
+
+  // Boot session from encrypted SecureStore + fetch school list & module statuses
   useEffect(() => {
     let active = true;
     (async () => {
@@ -122,11 +148,39 @@ export function MobileCampusProvider({ children }) {
         if (AI_CHAT_ENV_ENABLED) {
           apiRequest('/api/chat/status')
             .then((data) => {
-              if (active && data && data.enabled === false) {
-                setAiChatEnabled(false);
+              if (active && typeof data?.enabled === 'boolean') {
+                setAiChatServerEnabled(data.enabled);
               }
             })
             .catch(() => {});
+        } else {
+          setAiChatServerEnabled(false);
+        }
+
+        if (PAYMENTS_ENV_ENABLED) {
+          apiRequest('/api/payments/status')
+            .then((data) => {
+              if (active && typeof data?.enabled === 'boolean') {
+                setPaymentsServerEnabled(data.enabled);
+              }
+            })
+            .catch(() => {});
+        } else {
+          setPaymentsServerEnabled(false);
+        }
+
+        if (TRANSPORT_ENV_ENABLED) {
+          apiRequest('/api/transport/status')
+            .then((data) => {
+              if (active && typeof data?.enabled === 'boolean') {
+                setTransportServerEnabled(data.enabled);
+              }
+            })
+            .catch(() => {
+              if (active) setTransportServerEnabled(false);
+            });
+        } else {
+          setTransportServerEnabled(false);
         }
 
         if (savedToken) {
@@ -204,6 +258,13 @@ export function MobileCampusProvider({ children }) {
               refreshConversations(tokenRef.current);
             } else if (payload?.type === 'workspace:updated') {
               refreshWorkspace(tokenRef.current);
+            } else if (
+              payload?.type === 'transport:ping' ||
+              payload?.type === 'transport:updated'
+            ) {
+              wsSeqRef.current += 1;
+              setLastWsEvent({ ...payload, seq: wsSeqRef.current });
+              refreshTransport(tokenRef.current);
             }
           } catch {
             // ignore malformed socket frame
@@ -235,7 +296,7 @@ export function MobileCampusProvider({ children }) {
         wsRef.current = null;
       }
     };
-  }, [currentUser?.id, refreshConversations, token]);
+  }, [currentUser?.id, refreshConversations, refreshTransport, refreshWorkspace, token]);
 
   const toggleDarkMode = useCallback(async () => {
     const next = darkMode ? 'light' : 'dark';
@@ -266,6 +327,7 @@ export function MobileCampusProvider({ children }) {
         setSnapshot(null);
         setConversations([]);
         setContacts([]);
+        setTransportData(null);
         setWsConnected(false);
         setLastWsEvent(null);
         tokenRef.current = res.token;
@@ -295,6 +357,7 @@ export function MobileCampusProvider({ children }) {
     setSnapshot(null);
     setConversations([]);
     setContacts([]);
+    setTransportData(null);
     setWsConnected(false);
     setLastWsEvent(null);
     if (wsRef.current) {
@@ -353,7 +416,18 @@ export function MobileCampusProvider({ children }) {
     showToast,
     wsConnected,
     lastWsEvent,
-    aiChatEnabled: aiChatEnabled && (!activeSchool || isMobileModuleActive(activeSchool, 'aiChat')),
+    aiChatServerEnabled,
+    aiChatEnabled:
+      aiChatServerEnabled && (!activeSchool || isMobileModuleActive(activeSchool, 'aiChat')),
+    paymentsServerEnabled,
+    paymentsEnabled:
+      paymentsServerEnabled && Boolean(activeSchool && isMobileModuleActive(activeSchool, 'payments')),
+    transportServerEnabled,
+    transportEnabled:
+      transportServerEnabled && Boolean(activeSchool && isMobileModuleActive(activeSchool, 'transport')),
+    accountingEnabled: Boolean(activeSchool && isMobileModuleActive(activeSchool, 'accounting')),
+    transportData,
+    transportLoading,
     todayIso: snapshot?.todayIso || getTodayIsoDate(),
     students: snapshot?.students || [],
     schoolUsers: snapshot?.schoolUsers || [],
@@ -380,6 +454,84 @@ export function MobileCampusProvider({ children }) {
     logout,
     refreshWorkspace,
     refreshConversations,
+    refreshTransport,
+    createTransportBus: (payload) =>
+      runMutation(async () => {
+        const res = await apiRequest('/api/transport/buses', {
+          method: 'POST',
+          token: tokenRef.current,
+          body: payload,
+        });
+        if (res?.overview) setTransportData(res.overview);
+        return res;
+      }, 'Bus route added.'),
+    updateTransportBus: (busId, payload) =>
+      runMutation(async () => {
+        const res = await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}`, {
+          method: 'PATCH',
+          token: tokenRef.current,
+          body: payload,
+        });
+        if (res?.overview) setTransportData(res.overview);
+        return res;
+      }, 'Bus route updated.'),
+    deleteTransportBus: (busId) =>
+      runMutation(async () => {
+        const res = await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}`, {
+          method: 'DELETE',
+          token: tokenRef.current,
+        });
+        if (res?.overview) setTransportData(res.overview);
+        return res;
+      }, 'Bus route removed.'),
+    advanceTransportBus: (busId) =>
+      runMutation(async () => {
+        const res = await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}/advance`, {
+          method: 'POST',
+          token: tokenRef.current,
+        });
+        if (res?.overview) setTransportData(res.overview);
+        return res;
+      }, 'Bus moved to next stop.'),
+    pingTransportBus: (busId, payload) =>
+      runMutation(async () => {
+        const res = await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}/ping`, {
+          method: 'POST',
+          token: tokenRef.current,
+          body: payload,
+        });
+        if (res?.overview) setTransportData(res.overview);
+        return res;
+      }, 'Live GPS ping saved.'),
+    recordTransportBoarding: (payload) =>
+      runMutation(async () => {
+        const res = await apiRequest('/api/transport/boarding', {
+          method: 'POST',
+          token: tokenRef.current,
+          body: payload,
+        });
+        if (res?.overview) setTransportData(res.overview);
+        return res;
+      }, 'Boarding entry recorded.'),
+    createTransportAlert: (payload) =>
+      runMutation(async () => {
+        const res = await apiRequest('/api/transport/alerts', {
+          method: 'POST',
+          token: tokenRef.current,
+          body: payload,
+        });
+        if (res?.overview) setTransportData(res.overview);
+        return res;
+      }, 'Route alert posted.'),
+    resolveTransportAlert: (alertId) =>
+      runMutation(async () => {
+        const res = await apiRequest(`/api/transport/alerts/${encodeURIComponent(alertId)}/resolve`, {
+          method: 'PATCH',
+          token: tokenRef.current,
+        });
+        if (res?.overview) setTransportData(res.overview);
+        return res;
+      }, 'Alert resolved.'),
     setRollStatus: (studentId, status, date, section) =>
       runMutation(() =>
         apiRequest(`/api/roll/${encodeURIComponent(studentId)}`, {

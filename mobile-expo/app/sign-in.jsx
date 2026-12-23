@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -12,7 +14,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { API_BASE_URL } from '../src/config';
+import { API_BASE_URL, IS_LOCAL_API } from '../src/config';
+import {
+  PROVIDER_EMAIL,
+  PROVIDER_FRONTEND_HOST,
+  PROVIDER_LOGO,
+  PROVIDER_NAME,
+  PROVIDER_PLATFORM_NAME,
+} from '../src/providerConfig';
 import { useMobileCampus } from '../src/context/MobileCampusContext';
 import { ActionButton, Card } from '../src/components/UI';
 
@@ -46,7 +55,7 @@ export default function SignInScreen() {
       await login({ schoolId: selectedSchoolSlug, email, password });
       router.replace('/(tabs)');
     } catch (err) {
-      setError(err?.message || 'Unable to sign in. Check your credentials and server URL.');
+      setError(err?.message || 'Unable to sign in. Check your credentials and connection.');
     }
   };
 
@@ -61,12 +70,18 @@ export default function SignInScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.brandBlock}>
-            <View style={[styles.crest, { backgroundColor: colors.primary }]}>
-              <Ionicons name="school" size={28} color="#FFFFFF" />
+            <View style={[styles.logoRing, { borderColor: colors.border }]}>
+              <Image
+                source={PROVIDER_LOGO}
+                style={styles.logoImage}
+                resizeMode="contain"
+                accessibilityLabel={PROVIDER_NAME}
+              />
             </View>
-            <Text style={[styles.title, { color: colors.text }]}>CampusCare</Text>
+            <Text style={[styles.title, { color: colors.text }]}>{PROVIDER_PLATFORM_NAME}</Text>
+            <Text style={[styles.providerName, { color: colors.primary }]}>{PROVIDER_NAME}</Text>
             <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-              School operations, morning roll, fees &amp; parent portal
+              School portal for attendance, fees, messages &amp; live bus tracking
             </Text>
           </View>
 
@@ -82,34 +97,40 @@ export default function SignInScreen() {
                   </Pressable>
                 ) : null}
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {schools.map((school) => {
-                  const active = school.id === selectedSchoolSlug;
-                  return (
-                    <Pressable
-                      key={school.id}
-                      onPress={() => selectSchool(school.id)}
-                      style={[
-                        styles.schoolChip,
-                        {
-                          backgroundColor: active ? colors.primary : colors.cardLow,
-                          borderColor: active ? colors.primary : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: '700',
-                          color: active ? '#FFFFFF' : colors.text,
-                        }}
+              {schools.length === 0 ? (
+                <Text style={{ fontSize: 12.5, color: colors.textMuted }}>
+                  No schools loaded yet. Check your network and tap Retry.
+                </Text>
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                  {schools.map((school) => {
+                    const active = school.id === selectedSchoolSlug;
+                    return (
+                      <Pressable
+                        key={school.id}
+                        onPress={() => selectSchool(school.id)}
+                        style={[
+                          styles.schoolChip,
+                          {
+                            backgroundColor: active ? colors.primary : colors.cardLow,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
                       >
-                        {school.shortName || school.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: '700',
+                            color: active ? '#FFFFFF' : colors.text,
+                          }}
+                        >
+                          {school.shortName || school.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
             </View>
 
             <View style={{ gap: 6 }}>
@@ -180,9 +201,17 @@ export default function SignInScreen() {
             />
           </Card>
 
-          <Text style={[styles.hint, { color: colors.textMuted }]}>
-            Connected server: {API_BASE_URL}
-          </Text>
+          <View style={styles.footerBlock}>
+            <Pressable onPress={() => Linking.openURL(`mailto:${PROVIDER_EMAIL}`).catch(() => {})}>
+              <Text style={[styles.footerText, { color: colors.textMuted }]}>
+                Support: <Text style={{ color: colors.primary, fontWeight: '600' }}>{PROVIDER_EMAIL}</Text>
+              </Text>
+            </Pressable>
+            <Text style={[styles.hint, { color: colors.textMuted }]}>
+              {PROVIDER_FRONTEND_HOST}
+              {IS_LOCAL_API ? ` · Local: ${API_BASE_URL}` : ''}
+            </Text>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -198,22 +227,37 @@ const styles = StyleSheet.create({
   },
   brandBlock: {
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  crest: {
-    width: 60,
-    height: 60,
-    borderRadius: 18,
+  logoRing: {
+    width: 78,
+    height: 78,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+    marginBottom: 4,
+    padding: 4,
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
   },
   title: {
-    fontSize: 30,
+    fontSize: 27,
     fontWeight: '700',
   },
+  providerName: {
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
   subtitle: {
-    fontSize: 14,
+    fontSize: 13.5,
     textAlign: 'center',
+    maxWidth: 290,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -255,6 +299,14 @@ const styles = StyleSheet.create({
   errorBox: {
     padding: 12,
     borderRadius: 12,
+  },
+  footerBlock: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  footerText: {
+    fontSize: 12,
+    textAlign: 'center',
   },
   hint: {
     fontSize: 11,

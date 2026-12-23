@@ -1,16 +1,18 @@
 {
   "expo": {
-    "name": "CampusCare",
+    "name": "CampusCare Cloud",
     "slug": "campuscare-school",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "campuscare",
+    "icon": "./assets/cutting-edge-logo.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "android": {
       "package": "com.campuscare.school",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/cutting-edge-logo.png",
         "backgroundColor": "#143C33"
       },
       "permissions": [

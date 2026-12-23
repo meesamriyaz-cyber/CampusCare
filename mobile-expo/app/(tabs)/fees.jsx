@@ -45,6 +45,8 @@ export default function FeesScreen() {
     refreshWorkspace,
     students,
     invoices,
+    paymentsEnabled,
+    paymentsServerEnabled,
     submitInvoiceUtr,
     payInvoiceOnline,
     markInvoicePaid,
@@ -675,8 +677,7 @@ export default function FeesScreen() {
                       </Text>
                     ) : (
                       <View style={{ gap: 8 }}>
-                        {isMobileModuleActive(activeSchool, 'payments') &&
-                        typeof payInvoiceOnline === 'function' ? (
+                        {paymentsEnabled && typeof payInvoiceOnline === 'function' ? (
                           <ActionButton
                             label="Pay online (Razorpay)"
                             icon="card-outline"
@@ -689,6 +690,10 @@ export default function FeesScreen() {
                             }
                             style={{ minHeight: 44 }}
                           />
+                        ) : isMobileModuleActive(activeSchool, 'payments') && !paymentsServerEnabled ? (
+                          <Text style={[styles.metaText, { color: colors.textMuted }]}>
+                            Online card/UPI gateway is currently turned off on the server. Use UTR submission below.
+                          </Text>
                         ) : null}
                         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                           <TextInput
