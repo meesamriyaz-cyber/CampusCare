@@ -25,10 +25,16 @@ async function startServer() {
   mountPaymentsRawWebhook(app); // [PAYMENTS_MODULE] must run before express.json()
   app.use(express.json({ limit: '1mb' }));
 
-  const allowedOrigins = (process.env.FRONTEND_URL || '')
-    .split(',')
-    .map((origin) => origin.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+  const DEFAULT_ALLOWED_ORIGINS = ['https://schools.cuttingedge-enterprises.in'];
+  const allowedOrigins = Array.from(
+    new Set([
+      ...DEFAULT_ALLOWED_ORIGINS,
+      ...(process.env.FRONTEND_URL || '')
+        .split(',')
+        .map((origin) => origin.trim().replace(/\/+$/, ''))
+        .filter(Boolean),
+    ])
+  );
 
   app.use((req, res, next) => {
     const requestOrigin = (req.headers.origin || '').trim().replace(/\/+$/, '');
