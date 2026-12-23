@@ -16,10 +16,11 @@ npm install
 cp .env.example .env
 ```
 
-Edit `.env` to point at your running CampusCare backend:
-- **Android Emulator:** `EXPO_PUBLIC_API_URL=http://10.0.2.2:3000`
-- **Physical Android phone (Expo Go on same Wi-Fi):** `EXPO_PUBLIC_API_URL=http://<YOUR_COMPUTER_LAN_IP>:3000`
-- **Live Render backend:** `EXPO_PUBLIC_API_URL=https://campuscare-o3ws.onrender.com`
+The app automatically picks the backend URL when `EXPO_PUBLIC_API_URL` is not set:
+- **Development (`NODE_ENV !== 'production'` / Expo Go):** `http://192.168.29.162:3000`
+- **Production (`NODE_ENV === 'production'` / EAS APK or AAB):** `https://campuscare-o3ws.onrender.com`
+
+To override manually (for example on the Android Emulator with `http://10.0.2.2:3000` or a different LAN IP), uncomment `EXPO_PUBLIC_API_URL` in `.env`.
 
 Optional module toggles (automatically mirror backend `/api/*/status` and per-school SaaS Admin licensing):
 - `EXPO_PUBLIC_ENABLE_AI_CHAT=true`
