@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { isSchoolModuleActive } from '../../data/moduleCatalog';
+import { resolveApiUrl } from '../../utils/api';
 
 const STARTER_PROMPTS = [
   'How do I submit the morning roll?',
@@ -39,7 +40,7 @@ export function SupportChatWidget({
       return;
     }
     let active = true;
-    fetch('/api/chat/status')
+    fetch(resolveApiUrl('/api/chat/status'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (active && data && data.enabled === false) {
@@ -96,7 +97,7 @@ export function SupportChatWidget({
           body: JSON.stringify(payload),
         });
       } else {
-        const response = await fetch('/api/chat', {
+        const response = await fetch(resolveApiUrl('/api/chat'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),

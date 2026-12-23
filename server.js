@@ -64,6 +64,9 @@ async function startServer() {
     next();
   });
 
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'campuscare-api' });
+  });
   mountAiChat(app); // [AI_CHAT_MODULE]
   mountPayments(app); // [PAYMENTS_MODULE]
   mountAccounting(app); // [ACCOUNTING_MODULE]
