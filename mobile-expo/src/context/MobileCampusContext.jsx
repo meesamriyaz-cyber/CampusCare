@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import {
   AI_CHAT_ENV_ENABLED,
@@ -12,9 +12,11 @@ import { startMobileRazorpayPayment } from '../lib/payments';
 import { getTodayIsoDate } from '../lib/format';
 import {
   clearSessionToken,
+  readSchoolBranding,
   readSchoolSlug,
   readSessionToken,
   readThemePref,
+  saveSchoolBranding,
   saveSchoolSlug,
   saveSessionToken,
   saveThemePref,
@@ -27,11 +29,11 @@ export function MobileCampusProvider({ children }) {
   const systemScheme = useColorScheme();
   const [themePref, setThemePref] = useState('system');
   const darkMode = themePref === 'system' ? systemScheme === 'dark' : themePref === 'dark';
-  const colors = getColors(darkMode);
 
   const [booting, setBooting] = useState(true);
   const [schools, setSchools] = useState([]);
   const [selectedSchoolSlug, setSelectedSchoolSlug] = useState('');
+  const [cachedBranding, setCachedBranding] = useState(null);
   const [token, setToken] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
@@ -129,13 +131,16 @@ export function MobileCampusProvider({ children }) {
     let active = true;
     (async () => {
       try {
-        const [savedTheme, savedSlug, savedToken] = await Promise.all([
+        const [savedTheme, savedSlug, savedBranding, savedToken] = await Promise.all([
           readThemePref(),
           readSchoolSlug(),
+          readSchoolBranding(),
           readSessionToken(),
         ]);
         if (!active) return;
         setThemePref(savedTheme || 'system');
+        if (savedSlug) setSelectedSchoolSlug(savedSlug);
+        if (savedBranding) setCachedBranding(savedBranding);
 
         const schoolList = await loadSchools().catch(() => []);
         if (!active) return;
@@ -144,6 +149,11 @@ export function MobileCampusProvider({ children }) {
             ? savedSlug
             : schoolList[0]?.id || 'chinar-valley-rajbagh';
         setSelectedSchoolSlug(resolvedSlug);
+        const resolvedSchool = schoolList.find((s) => s.id === resolvedSlug);
+        if (resolvedSchool?.branding) {
+          setCachedBranding(resolvedSchool.branding);
+          saveSchoolBranding(resolvedSchool.branding).catch(() => {});
+        }
 
         if (AI_CHAT_ENV_ENABLED) {
           apiRequest('/api/chat/status')
@@ -304,10 +314,18 @@ export function MobileCampusProvider({ children }) {
     await saveThemePref(next);
   }, [darkMode]);
 
-  const selectSchool = useCallback(async (slug) => {
-    setSelectedSchoolSlug(slug);
-    await saveSchoolSlug(slug);
-  }, []);
+  const selectSchool = useCallback(
+    async (slug) => {
+      setSelectedSchoolSlug(slug);
+      await saveSchoolSlug(slug);
+      const match = schools.find((s) => s.id === slug);
+      if (match?.branding) {
+        setCachedBranding(match.branding);
+        await saveSchoolBranding(match.branding);
+      }
+    },
+    [schools]
+  );
 
   const login = useCallback(
     async ({ schoolId, email, password }) => {
@@ -392,6 +410,20 @@ export function MobileCampusProvider({ children }) {
   const role = currentUser?.role || '';
   const activeSchoolId = currentUser?.schoolId || selectedSchoolSlug;
   const activeSchool = snapshot?.school || schools.find((s) => s.id === activeSchoolId) || null;
+  const effectiveBranding = activeSchool?.branding || cachedBranding || null;
+
+  useEffect(() => {
+    if (activeSchool?.branding) {
+      setCachedBranding(activeSchool.branding);
+      saveSchoolBranding(activeSchool.branding).catch(() => {});
+    }
+  }, [activeSchool?.id, activeSchool?.branding]);
+
+  const colors = useMemo(
+    () => getColors(darkMode, effectiveBranding),
+    [darkMode, effectiveBranding]
+  );
+
   const unreadMessagesCount = conversations.reduce(
     (sum, conv) => sum + (Number(conv?.unreadCount) || 0),
     0

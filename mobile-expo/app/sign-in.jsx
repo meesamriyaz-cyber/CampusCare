@@ -28,6 +28,7 @@ import { ActionButton, Card } from '../src/components/UI';
 export default function SignInScreen() {
   const {
     schools,
+    activeSchool,
     selectedSchoolSlug,
     selectSchool,
     login,
@@ -102,7 +103,12 @@ export default function SignInScreen() {
                   No schools loaded yet. Check your network and tap Retry.
                 </Text>
               ) : (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ marginHorizontal: -16 }}
+                  contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+                >
                   {schools.map((school) => {
                     const active = school.id === selectedSchoolSlug;
                     return (
@@ -121,7 +127,7 @@ export default function SignInScreen() {
                           style={{
                             fontSize: 13,
                             fontWeight: '700',
-                            color: active ? '#FFFFFF' : colors.text,
+                            color: active ? colors.onPrimary || '#FFFFFF' : colors.text,
                           }}
                         >
                           {school.shortName || school.name}
@@ -131,6 +137,11 @@ export default function SignInScreen() {
                   })}
                 </ScrollView>
               )}
+              {activeSchool?.branding?.tagline ? (
+                <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '600' }}>
+                  {activeSchool.name} · {activeSchool.branding.tagline}
+                </Text>
+              ) : null}
             </View>
 
             <View style={{ gap: 6 }}>
@@ -230,8 +241,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   logoRing: {
-    width: 78,
-    height: 78,
+    width: 82,
+    height: 82,
     borderRadius: 999,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -239,11 +250,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
     marginBottom: 4,
-    padding: 4,
   },
   logoImage: {
     width: '100%',
     height: '100%',
+    transform: [{ scale: 1.24 }],
   },
   title: {
     fontSize: 27,
