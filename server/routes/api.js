@@ -257,8 +257,8 @@ router.post(
         role: 'saas_admin',
         schoolId: 'platform',
         userId: 'u-platform-founder',
-        email: 'founder@campuscare.in',
-        name: 'CampusCare Cloud Admin',
+        email: 'r-ahmed@cuttingedge-enterprises.in',
+        name: 'Cutting Edge Enterprise Admin',
         title: 'SaaS Platform Provider',
       });
       return res.json({
@@ -268,8 +268,8 @@ router.post(
         user: {
           id: 'u-platform-founder',
           schoolId: 'platform',
-          email: 'founder@campuscare.in',
-          name: 'CampusCare Cloud Admin',
+          email: 'r-ahmed@cuttingedge-enterprises.in',
+          name: 'Cutting Edge Enterprise Admin',
           role: 'saas_admin',
           title: 'SaaS Platform Provider',
         },

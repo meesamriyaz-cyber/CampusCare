@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
 import {
+  PROVIDER_EMAIL,
   PROVIDER_FRONTEND_HOST,
   PROVIDER_LOGO_URL,
   PROVIDER_NAME,
@@ -288,7 +289,7 @@ export function SignInView() {
                     {PROVIDER_NAME}
                   </p>
                   <p className="font-mono text-mono-sm text-light-on-surface-variant">
-                    founder@campuscare.in
+                    {PROVIDER_EMAIL}
                   </p>
                 </div>
                 <span className="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-md">
