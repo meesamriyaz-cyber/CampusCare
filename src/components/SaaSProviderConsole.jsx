@@ -252,14 +252,14 @@ export function SaaSProviderConsole() {
             <div>
               <div className="flex items-center gap-gutter-sm flex-wrap">
                 <span className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface whitespace-nowrap">
-                  {PROVIDER_PLATFORM_NAME}
+                  {PROVIDER_NAME}
                 </span>
                 <span className="px-gutter-sm py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap">
-                  {PROVIDER_NAME}
+                  {PROVIDER_PLATFORM_NAME}
                 </span>
               </div>
               <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hidden sm:block">
-                {PROVIDER_FRONTEND_HOST} · B2B Tenant Onboarding, White-Label Theme Studio &amp; Licensing Control Plane
+                {PROVIDER_FRONTEND_HOST}
               </p>
             </div>
           </div>
@@ -310,7 +310,7 @@ export function SaaSProviderConsole() {
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 login
               </span>
-              <span>Firm Sign-In</span>
+              <span>Sign-In</span>
             </button>
           </div>
         </div>
@@ -321,7 +321,7 @@ export function SaaSProviderConsole() {
         <section aria-label="SaaS platform portfolio metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
           <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Onboarded customer schools
+              Schools
             </span>
             <p className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">
               {summary.activeSchools} active / {summary.totalSchools} total
@@ -329,13 +329,13 @@ export function SaaSProviderConsole() {
             <span className="font-mono text-mono-sm text-light-on-surface-variant">
               {summary.suspendedSchools > 0
                 ? `${summary.suspendedSchools} suspended`
-                : 'Zero suspended tenants'}
+                : 'All active'}
             </span>
           </article>
 
           <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Subscription MRR
+              Monthly recurring
             </span>
             <p className="font-headline text-headline-lg text-[#143C33] dark:text-[#9AD5C5] tabular-nums">
               {formatINR(summary.mrrINR)} / mo
@@ -347,26 +347,23 @@ export function SaaSProviderConsole() {
 
           <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              One-Time License Revenue
+              One-time licenses
             </span>
             <p className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">
               {formatINR(summary.oneTimeRevenueINR)}
             </p>
             <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-              {summary.oneTimeCount} perpetual school buyouts
+              {summary.oneTimeCount} {summary.oneTimeCount === 1 ? 'school' : 'schools'}
             </span>
           </article>
 
           <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-xs">
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Licensed scholar seats
+              Total seats
             </span>
             <p className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">
               {Number(summary.totalSeats || 0).toLocaleString('en-IN')}
             </p>
-            <span className="font-mono text-mono-sm text-light-on-surface-variant">
-              Isolated student/staff data per school
-            </span>
           </article>
         </section>
 
@@ -374,17 +371,14 @@ export function SaaSProviderConsole() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
           {/* Customer Schools Registry (7 cols) */}
           <section
-            aria-label="Customer schools portfolio"
+            aria-label="Schools portfolio"
             className="lg:col-span-7 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md"
           >
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
               <div>
                 <h1 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
-                  Customer Schools &amp; Brand Contracts
+                  Schools
                 </h1>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  Platform boundary enforced: only tenant branding, licensing, and admin contacts appear here.
-                </p>
               </div>
               <div className="flex items-center gap-gutter-xs flex-wrap">
                 {[
@@ -560,18 +554,18 @@ export function SaaSProviderConsole() {
 
           {/* Right Panel: White-Label Theme & Onboarding Studio (5 cols) */}
           <aside
-            aria-label="Onboarding and white-label theme studio"
+            aria-label="School setup and branding"
             className="lg:col-span-5 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-xl p-gutter-lg flex flex-col gap-gutter-md"
           >
             <div className="flex items-center justify-between gap-gutter-sm">
               <div>
                 <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
                   {panelMode === 'edit' && editForm
-                    ? `Customize ${editForm.shortName}`
-                    : 'Onboard New Customer School'}
+                    ? `Edit ${editForm.shortName}`
+                    : 'Add school'}
                 </h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant">
-                  Configure colors, school logo, and Subscription or One-Time license terms.
+                  Set branding, admin contact, and plan.
                 </p>
               </div>
               {panelMode === 'edit' && (
