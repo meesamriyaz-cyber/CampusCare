@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { getContrastTextColor } from '../data/campusData';
 
 function renderPresetSvg(logoUrl, className) {
   switch (logoUrl) {
@@ -78,29 +79,47 @@ function renderPresetSvg(logoUrl, className) {
 export function SchoolLogo({
   logoUrl = 'preset:chinar',
   primaryColor,
+  logoShape = 'rounded',
+  logoFit = 'contain',
   schoolName = 'School',
   size = 'md',
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [logoUrl]);
+
+  const shapeClass =
+    logoShape === 'circle'
+      ? 'rounded-full'
+      : size === 'sm' || size === 'md'
+        ? 'rounded-md'
+        : 'rounded-xl';
+
   const dims =
     size === 'sm'
-      ? 'w-8 h-8 rounded-md'
-      : size === 'lg'
-        ? 'w-12 h-12 rounded-xl'
-        : 'w-9 h-9 rounded-md';
+      ? `w-8 h-8 ${shapeClass}`
+      : size === 'xl'
+        ? `w-16 h-16 ${shapeClass}`
+        : size === 'lg'
+          ? `w-12 h-12 ${shapeClass}`
+          : `w-9 h-9 ${shapeClass}`;
 
-  const svgSize = size === 'sm' ? 'w-4 h-4' : size === 'lg' ? 'w-6 h-6' : 'w-5 h-5';
+  const svgSize =
+    size === 'sm' ? 'w-4 h-4' : size === 'xl' ? 'w-8 h-8' : size === 'lg' ? 'w-6 h-6' : 'w-5 h-5';
 
   const isCustomImage =
     !imgFailed &&
     typeof logoUrl === 'string' &&
-    (/^(https:\/\/|data:image\/(png|jpeg|jpg|webp);base64,)/i.test(logoUrl));
+    /^(https:\/\/|data:image\/(png|jpeg|jpg|webp);base64,)/i.test(logoUrl);
 
   const customBg =
     primaryColor && /^#[0-9A-Fa-f]{6}$/.test(primaryColor)
-      ? { backgroundColor: primaryColor, color: '#FFFFFF' }
+      ? { backgroundColor: primaryColor, color: getContrastTextColor(primaryColor) }
       : undefined;
+
+  const fitClass = logoFit === 'cover' ? 'object-cover' : 'object-contain p-0.5';
 
   return (
     <div
@@ -119,7 +138,7 @@ export function SchoolLogo({
           alt={`${schoolName} logo`}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover"
+          className={`w-full h-full ${fitClass}`}
         />
       ) : (
         renderPresetSvg(logoUrl, svgSize)

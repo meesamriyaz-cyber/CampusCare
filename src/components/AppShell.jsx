@@ -123,6 +123,8 @@ export function AppShell({ children }) {
             <SchoolLogo
               logoUrl={branding.logoUrl}
               primaryColor={branding.primaryColor}
+              logoShape={branding.logoShape}
+              logoFit={branding.logoFit}
               schoolName={activeSchool?.name}
               size="md"
             />
@@ -432,6 +434,8 @@ export function AppShell({ children }) {
               <SchoolLogo
                 logoUrl={branding.logoUrl}
                 primaryColor={branding.primaryColor}
+                logoShape={branding.logoShape}
+                logoFit={branding.logoFit}
                 schoolName={activeSchool?.name}
                 size="sm"
               />

@@ -21,6 +21,10 @@ const SchoolBrandingSchema = new Schema(
     accentColor: { type: String, default: '#B44318' },
     surfaceTone: { type: String, enum: ['parchment', 'crisp', 'ivory'], default: 'parchment' },
     logoUrl: { type: String, default: 'preset:chinar' },
+    logoShape: { type: String, enum: ['rounded', 'circle'], default: 'rounded' },
+    logoFit: { type: String, enum: ['contain', 'cover'], default: 'contain' },
+    fontStyle: { type: String, enum: ['editorial', 'modern'], default: 'editorial' },
+    cornerStyle: { type: String, enum: ['soft', 'crisp'], default: 'soft' },
     tagline: { type: String, default: 'Academic Excellence & Student Care' },
   },
   { _id: false }

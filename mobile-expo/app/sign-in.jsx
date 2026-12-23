@@ -23,6 +23,7 @@ import {
   PROVIDER_PLATFORM_NAME,
 } from '../src/providerConfig';
 import { useMobileCampus } from '../src/context/MobileCampusContext';
+import { SchoolLogo } from '../src/components/SchoolLogo';
 import { ActionButton, Card } from '../src/components/UI';
 
 export default function SignInScreen() {
@@ -71,19 +72,45 @@ export default function SignInScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.brandBlock}>
-            <View style={[styles.logoRing, { borderColor: colors.border }]}>
-              <Image
-                source={PROVIDER_LOGO}
-                style={styles.logoImage}
-                resizeMode="contain"
-                accessibilityLabel={PROVIDER_NAME}
-              />
-            </View>
-            <Text style={[styles.title, { color: colors.text }]}>{PROVIDER_PLATFORM_NAME}</Text>
-            <Text style={[styles.providerName, { color: colors.primary }]}>{PROVIDER_NAME}</Text>
-            <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-              School portal for attendance, fees, messages &amp; live bus tracking
-            </Text>
+            {activeSchool ? (
+              <>
+                <SchoolLogo
+                  logoUrl={activeSchool.branding?.logoUrl}
+                  primaryColor={activeSchool.branding?.primaryColor || colors.primary}
+                  logoShape={activeSchool.branding?.logoShape}
+                  logoFit={activeSchool.branding?.logoFit}
+                  size={82}
+                  borderColor={colors.border}
+                  style={{ marginBottom: 4 }}
+                />
+                <Text style={[styles.title, { color: colors.text, textAlign: 'center' }]}>
+                  {activeSchool.shortName || activeSchool.name}
+                </Text>
+                <Text style={[styles.providerName, { color: colors.primary }]}>
+                  {activeSchool.board || 'School'} · {activeSchool.district || 'Campus Portal'}
+                </Text>
+                <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+                  {activeSchool.branding?.tagline ||
+                    'School portal for attendance, fees, messages & live bus tracking'}
+                </Text>
+              </>
+            ) : (
+              <>
+                <View style={[styles.logoRing, { borderColor: colors.border }]}>
+                  <Image
+                    source={PROVIDER_LOGO}
+                    style={styles.logoImage}
+                    resizeMode="contain"
+                    accessibilityLabel={PROVIDER_NAME}
+                  />
+                </View>
+                <Text style={[styles.title, { color: colors.text }]}>{PROVIDER_PLATFORM_NAME}</Text>
+                <Text style={[styles.providerName, { color: colors.primary }]}>{PROVIDER_NAME}</Text>
+                <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+                  School portal for attendance, fees, messages &amp; live bus tracking
+                </Text>
+              </>
+            )}
           </View>
 
           <Card colors={colors} style={{ gap: 14 }}>

@@ -42,6 +42,16 @@ export async function shareFeeReceiptPdf(invoice, school) {
         timeStyle: 'short',
       })
     : '—';
+  const brandColor = /^#[0-9A-Fa-f]{6}$/.test(school?.branding?.primaryColor || '')
+    ? school.branding.primaryColor
+    : '#143C33';
+  const rawLogo = school?.branding?.logoUrl || '';
+  const hasRasterLogo = /^(https:\/\/|data:image\/(png|jpeg|jpg|webp);base64,)/i.test(rawLogo);
+  const logoShapeRadius = school?.branding?.logoShape === 'circle' ? '999px' : '10px';
+  const logoFit = school?.branding?.logoFit === 'cover' ? 'cover' : 'contain';
+  const logoHtml = hasRasterLogo
+    ? `<img src="${escapeHtml(rawLogo)}" alt="" style="width:44px;height:44px;border-radius:${logoShapeRadius};object-fit:${logoFit};border:1px solid #D5D1C7;background:#fff;padding:2px;margin-right:12px;" />`
+    : '';
   const docTitle = isPending ? 'Provisional Payment Acknowledgment' : 'Official Fee Receipt';
   const badgeBg = isPending ? '#FEF3C7' : '#CCFBF1';
   const badgeColor = isPending ? '#92400E' : '#134E4A';
@@ -53,21 +63,25 @@ export async function shareFeeReceiptPdf(invoice, school) {
         <style>
           body { font-family: -apple-system, Roboto, sans-serif; color: #1A1C1A; padding: 28px; }
           .box { border: 1px solid #D5D1C7; border-radius: 14px; padding: 24px; }
-          .head { display: flex; justify-content: space-between; border-bottom: 1px solid #D5D1C7; padding-bottom: 14px; margin-bottom: 18px; }
-          .brand { font-size: 20px; font-weight: 700; color: #143C33; }
+          .head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid ${brandColor}; padding-bottom: 14px; margin-bottom: 18px; }
+          .head-left { display: flex; align-items: center; }
+          .brand { font-size: 20px; font-weight: 700; color: ${brandColor}; }
           .muted { font-size: 12px; color: #4B4E4A; }
           .notice { background: #FEF3C7; color: #92400E; border-radius: 8px; padding: 10px 12px; font-size: 12px; margin-bottom: 14px; }
           .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #EDE9E0; font-size: 14px; }
-          .total { font-size: 18px; font-weight: 700; color: #143C33; padding-top: 14px; display: flex; justify-content: space-between; }
+          .total { font-size: 18px; font-weight: 700; color: ${brandColor}; padding-top: 14px; display: flex; justify-content: space-between; }
           .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: ${badgeBg}; color: ${badgeColor}; font-size: 12px; font-weight: 600; }
         </style>
       </head>
       <body>
         <div class="box">
           <div class="head">
-            <div>
-              <div class="brand">${schoolName}</div>
-              <div class="muted">${schoolSub} · ${escapeHtml(docTitle)}</div>
+            <div class="head-left">
+              ${logoHtml}
+              <div>
+                <div class="brand">${schoolName}</div>
+                <div class="muted">${schoolSub} · ${escapeHtml(docTitle)}</div>
+              </div>
             </div>
             <div style="text-align:right">
               <div class="badge">${escapeHtml(invoice?.status || 'Due')}</div>
