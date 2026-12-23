@@ -8,6 +8,7 @@ import {
 } from '../data/campusData';
 import { formatShortDateLabel, formatTimeLabel, getTodayIsoDate } from '../utils/dates';
 import { resolveApiUrl, resolveWsUrl } from '../utils/api';
+import { PROVIDER_NAME, PROVIDER_PLATFORM_NAME } from '../data/providerConfig';
 
 const CampusContext = createContext(null);
 const SCHOOL_SLUG_STORAGE_KEY = 'campuscare.schoolSlug';
@@ -591,7 +592,7 @@ export function CampusProvider({ children }) {
     applyThemeVariables(activeSchool?.branding, inProviderConsole);
     if (typeof document !== 'undefined') {
       document.title = inProviderConsole
-        ? 'CampusCare Cloud — B2B School SaaS Platform'
+        ? `${PROVIDER_PLATFORM_NAME} by ${PROVIDER_NAME} — B2B School SaaS Platform`
         : `${activeSchool?.name || 'CampusCare'} — School Portal`;
     }
   }, [activeSchool?.branding, activeSchool?.name, session.realm, session.schoolId]);

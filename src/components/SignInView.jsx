@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
+import {
+  PROVIDER_FRONTEND_HOST,
+  PROVIDER_LOGO_URL,
+  PROVIDER_NAME,
+  PROVIDER_PLATFORM_NAME,
+} from '../data/providerConfig';
 
 const SAMPLE_EMAILS_BY_SCHOOL = {
   'chinar-valley-rajbagh': [
@@ -179,14 +185,19 @@ export function SignInView() {
           <div className="flex items-center gap-gutter-sm">
             {!isSchoolMode ? (
               <>
-                <div className="w-9 h-9 rounded-md bg-white text-[#143C33] flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                    hub
+                <img
+                  src={PROVIDER_LOGO_URL}
+                  alt={`${PROVIDER_NAME} logo`}
+                  className="w-11 h-11 rounded-full object-cover bg-white border border-white/30 shrink-0"
+                />
+                <div className="min-w-0">
+                  <span className="block font-headline text-headline-md text-white leading-tight">
+                    {PROVIDER_PLATFORM_NAME}
+                  </span>
+                  <span className="block font-body text-body-sm text-white/80 truncate">
+                    {PROVIDER_NAME}
                   </span>
                 </div>
-                <span className="font-headline text-headline-md text-white">
-                  CampusCare Cloud
-                </span>
               </>
             ) : (
               <>
@@ -246,9 +257,26 @@ export function SignInView() {
         >
           {!isSchoolMode ? (
             <form onSubmit={handleProviderSubmit} className="flex flex-col gap-gutter-md">
+              {/* Mobile SaaS Provider Identity */}
+              <div className="flex items-center gap-gutter-sm md:hidden">
+                <img
+                  src={PROVIDER_LOGO_URL}
+                  alt={`${PROVIDER_NAME} logo`}
+                  className="w-10 h-10 rounded-full object-cover bg-white border border-light-outline-variant shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface truncate">
+                    {PROVIDER_PLATFORM_NAME}
+                  </p>
+                  <p className="font-body text-body-sm text-light-on-surface-variant truncate">
+                    {PROVIDER_NAME}
+                  </p>
+                </div>
+              </div>
+
               <div>
                 <span className="font-mono text-mono-sm text-light-on-surface-variant">
-                  CAMPUSCARE CLOUD · ROOT (/)
+                  {PROVIDER_PLATFORM_NAME.toUpperCase()} · {PROVIDER_FRONTEND_HOST}
                 </span>
                 <h2 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface mt-1">
                   SaaS Provider Firm Sign-In

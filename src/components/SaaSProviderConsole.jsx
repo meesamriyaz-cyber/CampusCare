@@ -8,6 +8,13 @@ import {
 import { createDefaultEntitlements, MODULE_CATALOG } from '../data/moduleCatalog';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
+import {
+  buildSchoolPortalUrl,
+  PROVIDER_FRONTEND_HOST,
+  PROVIDER_LOGO_URL,
+  PROVIDER_NAME,
+  PROVIDER_PLATFORM_NAME,
+} from '../data/providerConfig';
 
 const EMPTY_ONBOARD_FORM = {
   name: '',
@@ -237,22 +244,22 @@ export function SaaSProviderConsole() {
       <header className="sticky top-0 z-20 bg-light-surface-container-lowest dark:bg-dark-surface-container border-b border-light-outline-variant dark:border-dark-outline-variant px-gutter-md md:px-gutter-xl py-gutter-md">
         <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-gutter-md">
           <div className="flex items-center gap-gutter-md">
-            <div className="w-10 h-10 rounded-lg bg-[#143C33] text-white flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
-                hub
-              </span>
-            </div>
+            <img
+              src={PROVIDER_LOGO_URL}
+              alt={`${PROVIDER_NAME} logo`}
+              className="w-10 h-10 rounded-full object-cover bg-white border border-light-outline-variant shrink-0"
+            />
             <div>
-              <div className="flex items-center gap-gutter-sm">
+              <div className="flex items-center gap-gutter-sm flex-wrap">
                 <span className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface whitespace-nowrap">
-                  CampusCare Cloud
+                  {PROVIDER_PLATFORM_NAME}
                 </span>
                 <span className="px-gutter-sm py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap">
-                  SaaS Provider Console
+                  {PROVIDER_NAME}
                 </span>
               </div>
               <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hidden sm:block">
-                B2B Tenant Onboarding, White-Label Theme Studio &amp; Licensing Control Plane
+                {PROVIDER_FRONTEND_HOST} · B2B Tenant Onboarding, White-Label Theme Studio &amp; Licensing Control Plane
               </p>
             </div>
           </div>
@@ -502,11 +509,11 @@ export function SaaSProviderConsole() {
                           <button
                             type="button"
                             onClick={() => {
-                              const fullUrl = `${window.location.origin}/${school.id}`;
+                              const fullUrl = buildSchoolPortalUrl(school.id);
                               if (navigator.clipboard?.writeText) {
                                 navigator.clipboard.writeText(fullUrl);
                               }
-                              showToast(`Copied school link: /${school.id}`);
+                              showToast(`Copied school link: ${fullUrl}`);
                             }}
                             className="px-gutter-sm py-1 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface font-mono text-mono-sm cursor-pointer hover:opacity-90 inline-flex items-center gap-1"
                           >
