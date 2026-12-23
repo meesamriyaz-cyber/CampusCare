@@ -21,6 +21,7 @@ import {
   computeActiveModulesMap,
   computeSchoolAddonMrrINR,
   computeSchoolAddonOneTimeINR,
+  isModuleGloballyEnabled,
   MODULE_CATALOG,
   normalizeModuleEntitlements,
   normalizeModuleToggles,
@@ -1090,10 +1091,15 @@ export async function getPlatformOverviewInDb() {
     schools.reduce((sum, s) => sum + (s.addonOneTimeINR || 0), 0);
   const totalSeats = schools.reduce((sum, s) => sum + (s.billing.seatLimit || 0), 0);
 
+  const globalModules = Object.fromEntries(
+    MODULE_CATALOG.map((m) => [m.id, isModuleGloballyEnabled(m.id)])
+  );
+
   return {
     dbMode,
     syncedAt: new Date().toISOString(),
     moduleCatalog: MODULE_CATALOG,
+    globalModules,
     summary: {
       totalSchools: schools.length,
       activeSchools,

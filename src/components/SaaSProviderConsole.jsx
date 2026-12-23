@@ -1065,6 +1065,8 @@ export function SaaSProviderConsole() {
                         billingCycle: meta.defaultCycle,
                       };
                     const comingSoon = meta.status === 'coming_soon';
+                    const serverDisabled =
+                      !comingSoon && platformOverview?.globalModules?.[meta.id] === false;
                     const toggleKey = `${meta.id}Enabled`;
                     const isRuntimeOn =
                       !comingSoon &&
@@ -1106,6 +1108,11 @@ export function SaaSProviderConsole() {
                             </span>
                           </label>
                           <div className="flex items-center gap-1.5">
+                            {serverDisabled && (
+                              <span className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-mono text-[10px]">
+                                Server off
+                              </span>
+                            )}
                             {!comingSoon && ent.licensed && (
                               <button
                                 type="button"
@@ -1119,7 +1126,7 @@ export function SaaSProviderConsole() {
                                   }))
                                 }
                                 className={`px-2 py-0.5 rounded-full font-mono text-[10px] cursor-pointer transition-colors ${
-                                  isRuntimeOn
+                                  isRuntimeOn && !serverDisabled
                                     ? 'bg-success-container text-on-success-container'
                                     : 'bg-light-surface-container-high text-light-on-surface-variant'
                                 }`}
@@ -1132,6 +1139,11 @@ export function SaaSProviderConsole() {
                             </span>
                           </div>
                         </div>
+                        {serverDisabled && (
+                          <p className="font-mono text-[10px] text-light-error">
+                            Disabled in backend environment ({meta.envFlag || meta.envKey?.replace(/^VITE_/, '')}=false).
+                          </p>
+                        )}
                         {!comingSoon && (
                           <div className="grid grid-cols-2 gap-gutter-xs">
                             <input
