@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   RefreshControl,
@@ -23,6 +24,11 @@ import {
   EmptyState,
 } from '../../src/components/UI';
 import { getInitials } from '../../src/lib/format';
+import {
+  buildSchoolPortalUrl,
+  PROVIDER_EMAIL,
+  PROVIDER_NAME,
+} from '../../src/providerConfig';
 
 function toneForStatus(status) {
   const s = String(status || '').toLowerCase();
@@ -37,6 +43,7 @@ export default function MoreScreen() {
   const {
     role,
     currentUser,
+    activeSchool,
     colors,
     darkMode,
     toggleDarkMode,
@@ -46,6 +53,8 @@ export default function MoreScreen() {
     wsConnected,
     lastWsEvent,
     aiChatEnabled,
+    transportEnabled,
+    accountingEnabled,
     careItems,
     leaveRequests,
     conversations,
@@ -145,20 +154,20 @@ export default function MoreScreen() {
   };
 
   const quickLinks = useMemo(() => {
+    const items = [];
+    if (transportEnabled && role !== 'student') {
+      items.push({ label: 'Fleet GPS', icon: 'bus-outline', route: '/(tabs)/transport' });
+    }
     if (role === 'admin') {
-      return [
-        { label: 'Schedule', icon: 'calendar-outline', route: '/(tabs)/schedule' },
-        { label: 'Gradebook', icon: 'school-outline', route: '/(tabs)/grades' },
-      ];
+      items.push({ label: 'Schedule', icon: 'calendar-outline', route: '/(tabs)/schedule' });
+      items.push({ label: 'Gradebook', icon: 'school-outline', route: '/(tabs)/grades' });
+    } else if (role === 'faculty') {
+      items.push({ label: 'My Students', icon: 'people-outline', route: '/(tabs)/students' });
+    } else if (role === 'parent' || role === 'student') {
+      items.push({ label: 'Request Leave', icon: 'document-text-outline', route: '/(tabs)/roll' });
     }
-    if (role === 'faculty') {
-      return [{ label: 'My Students', icon: 'people-outline', route: '/(tabs)/students' }];
-    }
-    if (role === 'parent' || role === 'student') {
-      return [{ label: 'Request Leave', icon: 'document-text-outline', route: '/(tabs)/roll' }];
-    }
-    return [];
-  }, [role]);
+    return items.slice(0, 3);
+  }, [role, transportEnabled]);
 
   const openThread = async (conv) => {
     setActiveConversation(conv);
@@ -267,6 +276,20 @@ export default function MoreScreen() {
           onPress={handleRefresh}
         />
       </View>
+      {accountingEnabled && (role === 'admin' || role === 'finance') ? (
+        <ActionButton
+          label="Open Accounts & GST (Web)"
+          icon="open-outline"
+          variant="outline"
+          colors={colors}
+          style={{ minHeight: 42 }}
+          onPress={() =>
+            Linking.openURL(buildSchoolPortalUrl(activeSchool?.id)).catch(() => {
+              showToast('Unable to open web portal.');
+            })
+          }
+        />
+      ) : null}
       <ActionButton
         label="Sign out"
         icon="log-out-outline"
@@ -275,6 +298,14 @@ export default function MoreScreen() {
         style={{ minHeight: 44 }}
         onPress={() => setConfirmLogout(true)}
       />
+      <Pressable
+        onPress={() => Linking.openURL(`mailto:${PROVIDER_EMAIL}`).catch(() => {})}
+        style={{ paddingTop: 4 }}
+      >
+        <Text style={[styles.metaText, { color: colors.textMuted, textAlign: 'center', fontSize: 11.5 }]}>
+          {PROVIDER_NAME} · {PROVIDER_EMAIL}
+        </Text>
+      </Pressable>
     </Card>
   );
 
@@ -782,7 +813,7 @@ export default function MoreScreen() {
 
       <ConfirmModal
         visible={confirmLogout}
-        title="Sign out of CampusCare?"
+        title="Sign out of CampusCare Cloud?"
         message="You will need to sign in again to access school records on this device."
         confirmLabel="Sign out"
         colors={colors}

@@ -13,6 +13,7 @@ const VIEW_TO_ROUTE = {
   timetable: '/(tabs)/schedule',
   gradebook: '/(tabs)/grades',
   students: '/(tabs)/students',
+  transport: '/(tabs)/transport',
   settings: '/(tabs)',
   messages: '/(tabs)/more?tab=messages',
   care: '/(tabs)/more?tab=care',

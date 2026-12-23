@@ -84,6 +84,7 @@ export default function DashboardScreen() {
     timetable,
     notifications,
     unreadMessagesCount,
+    transportEnabled,
     markAllPresent,
     decideLeaveRequest,
     payLabFee,
@@ -452,9 +453,18 @@ export default function DashboardScreen() {
                 </View>
                 <View style={[styles.divider, { backgroundColor: colors.border }]} />
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={[styles.metaText, { color: colors.textMuted }]}>
-                    Bus: {activeChild.busRoute || 'Self commute'}
-                  </Text>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[styles.metaText, { color: colors.textMuted }]} numberOfLines={1}>
+                      Bus: {activeChild.busRoute || 'Self commute'}
+                    </Text>
+                    {role === 'parent' && transportEnabled ? (
+                      <Pressable onPress={() => router.push('/(tabs)/transport')}>
+                        <Text style={[styles.linkText, { color: colors.primary }]}>
+                          Track live GPS →
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                   <Badge
                     label={`Term II · Sec ${studentSectionOf(activeChild.grade).toUpperCase()}`}
                     colors={colors}
@@ -633,14 +643,25 @@ export default function DashboardScreen() {
                   style={{ flex: 1 }}
                   onPress={() => router.push('/(tabs)/students')}
                 />
-                <ActionButton
-                  label="Gate & Care"
-                  icon="shield-checkmark-outline"
-                  variant="light"
-                  colors={colors}
-                  style={{ flex: 1 }}
-                  onPress={() => router.push('/(tabs)/more?tab=care')}
-                />
+                {transportEnabled ? (
+                  <ActionButton
+                    label="Fleet GPS"
+                    icon="bus-outline"
+                    variant="light"
+                    colors={colors}
+                    style={{ flex: 1 }}
+                    onPress={() => router.push('/(tabs)/transport')}
+                  />
+                ) : (
+                  <ActionButton
+                    label="Gate & Care"
+                    icon="shield-checkmark-outline"
+                    variant="light"
+                    colors={colors}
+                    style={{ flex: 1 }}
+                    onPress={() => router.push('/(tabs)/more?tab=care')}
+                  />
+                )}
               </View>
             </HeroCard>
 

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMobileCampus } from '../../src/context/MobileCampusContext';
 
 export default function TabsLayout() {
-  const { authenticated, role, colors, unreadMessagesCount } = useMobileCampus();
+  const { authenticated, role, colors, unreadMessagesCount, transportEnabled } = useMobileCampus();
   const insets = useSafeAreaInsets();
 
   if (!authenticated) {
@@ -22,6 +22,13 @@ export default function TabsLayout() {
     role === 'admin' || role === 'school_admin' || role === 'finance';
   const showScheduleTab =
     role === 'school_admin' || role === 'faculty' || role === 'parent' || role === 'student';
+  const showTransportTab =
+    transportEnabled &&
+    (role === 'school_admin' ||
+      role === 'admin' ||
+      role === 'faculty' ||
+      role === 'finance' ||
+      role === 'parent');
 
   const homeLabel =
     role === 'parent' || role === 'student'
@@ -48,7 +55,7 @@ export default function TabsLayout() {
           paddingBottom: bottomInset,
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10.5,
           fontWeight: '600',
         },
       }}
@@ -121,6 +128,16 @@ export default function TabsLayout() {
           title: 'Schedule',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'calendar' : 'calendar-outline'} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="transport"
+        options={{
+          href: showTransportTab ? undefined : null,
+          title: 'Fleet',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'bus' : 'bus-outline'} size={size} color={color} />
           ),
         }}
       />

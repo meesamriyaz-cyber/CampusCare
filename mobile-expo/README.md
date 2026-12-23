@@ -1,6 +1,6 @@
-# CampusCare Mobile (Expo Android Companion)
+# CampusCare Cloud Mobile (Expo Android Companion)
 
-Pure JavaScript (`.js`/`.jsx`) Expo companion app for Android built with Expo SDK 57 and Expo Router. It connects directly to the existing CampusCare Express backend without modifying the desktop web app.
+Pure JavaScript (`.js`/`.jsx`) Expo companion app for Android powered by **Cutting Edge Enterprise** (`schools.cuttingedge-enterprises.in`). It connects directly to the CampusCare Express backend.
 
 ## Design System
 Material 3 Kashmir Heritage theme with light and dark modes:
@@ -19,10 +19,12 @@ cp .env.example .env
 Edit `.env` to point at your running CampusCare backend:
 - **Android Emulator:** `EXPO_PUBLIC_API_URL=http://10.0.2.2:3000`
 - **Physical Android phone (Expo Go on same Wi-Fi):** `EXPO_PUBLIC_API_URL=http://<YOUR_COMPUTER_LAN_IP>:3000`
-- **Deployed Render backend:** `EXPO_PUBLIC_API_URL=https://your-service.onrender.com`
+- **Live Render backend:** `EXPO_PUBLIC_API_URL=https://campuscare-o3ws.onrender.com`
 
-Optional help chat toggle:
-- `EXPO_PUBLIC_ENABLE_AI_CHAT=true` (automatically hides the Help Chat tab if the backend disables `/api/chat`)
+Optional module toggles (automatically mirror backend `/api/*/status` and per-school SaaS Admin licensing):
+- `EXPO_PUBLIC_ENABLE_AI_CHAT=true`
+- `EXPO_PUBLIC_ENABLE_PAYMENTS=true`
+- `EXPO_PUBLIC_ENABLE_TRANSPORT=true`
 
 Start the app:
 ```bash
@@ -30,16 +32,19 @@ npx expo start --android
 ```
 
 ## Features by Role
-- **Parent / Student:** Multi-child switcher, SVG attendance ring, excursion slip signing, lab fee payment, due challans with UTR submission, PDF receipt sharing, leave requests, timetable, Care & Gate log, and live messaging.
-- **Teacher / Admin:** Homeroom morning roll (`P / L / A` segmented buttons with sticky submit bar), CSV export via Android share sheet, pending leave approvals, bulk class challans (Admin), timetable with `Sub`/`Cover`/`Cancelled` badges, and live messaging.
-- **Finance:** Collections hero KPIs, UTR verification, `Mark Paid`, bulk class challans, CSV export, and PDF receipt sharing.
+- **Parent / Student:** Multi-child switcher, SVG attendance ring, excursion slip signing, lab fee payment, due challans with online Razorpay link (when enabled on server + school) and UTR submission, PDF receipt sharing, leave requests, timetable, Care & Gate log, live messaging, and assigned bus route GPS tracking (parents, when licensed).
+- **Teacher / Admin:** Homeroom morning roll (`P / L / A` segmented buttons with sticky submit bar), CSV export via Android share sheet, pending leave approvals, bulk class challans (Admin), timetable with `Sub`/`Cover`/`Cancelled` badges, live messaging, and Fleet & Transport GPS management (when licensed).
+- **Finance:** Collections hero KPIs, UTR verification, `Mark Paid`, bulk class challans, CSV export, PDF receipt sharing, Fleet GPS view (when licensed), and quick link to Accounts & GST web portal.
 
 ## Security & Platform Notes
 - Auth tokens are stored in encrypted device storage via `expo-secure-store` (not `AsyncStorage`).
-- WebSocket messaging authenticates via the first JSON frame `{ type: "auth", token }` instead of putting tokens in the URL query string.
+- WebSocket messaging & live bus telemetry authenticate via the first JSON frame `{ type: "auth", token }` instead of putting tokens in the URL query string.
+- Fleet & Transport GPS uses a responsive `react-native-svg` route corridor visualizer with one-tap deep-link launch to Google Maps on Android (no extra native SDK rebuild required for Expo Go).
 - CSV exports sanitize spreadsheet formulas and share natively via `expo-file-system` + `expo-sharing`.
 - Fee receipts generate and share native PDFs via `expo-print` + `expo-sharing`.
-- Google Sheets OAuth is web-only right now; Android OAuth can be added later with `expo-auth-session`.
+
+## Support
+Cutting Edge Enterprise · `r-ahmed@cuttingedge-enterprises.in` · `https://schools.cuttingedge-enterprises.in`
 
 ## Building an Android APK / AAB (EAS Build)
 ```bash
