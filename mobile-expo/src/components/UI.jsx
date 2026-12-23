@@ -72,11 +72,13 @@ export function ActionButton({
           ? '#FFFFFF'
           : colors.card;
   const fg =
-    variant === 'primary' || variant === 'danger'
-      ? '#FFFFFF'
-      : variant === 'light'
-        ? colors.primary
-        : colors.text;
+    variant === 'primary'
+      ? colors.onPrimary || '#FFFFFF'
+      : variant === 'danger'
+        ? '#FFFFFF'
+        : variant === 'light'
+          ? colors.primary
+          : colors.text;
   const borderColor = variant === 'outline' ? colors.border : 'transparent';
 
   return (

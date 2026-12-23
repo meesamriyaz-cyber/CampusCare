@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 
 const TOKEN_KEY = 'campuscare.sessionToken';
 const SCHOOL_KEY = 'campuscare.schoolSlug';
+const BRANDING_KEY = 'campuscare.schoolBranding';
 const THEME_KEY = 'campuscare.darkMode';
 
 export async function saveSessionToken(token) {
@@ -46,6 +47,29 @@ export async function readSchoolSlug() {
     return (await AsyncStorage.getItem(SCHOOL_KEY)) || '';
   } catch {
     return '';
+  }
+}
+
+export async function saveSchoolBranding(branding) {
+  try {
+    if (!branding || typeof branding !== 'object') {
+      await AsyncStorage.removeItem(BRANDING_KEY);
+    } else {
+      await AsyncStorage.setItem(BRANDING_KEY, JSON.stringify(branding));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function readSchoolBranding() {
+  try {
+    const raw = await AsyncStorage.getItem(BRANDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
   }
 }
 
