@@ -89,9 +89,9 @@ export function SignInView() {
     setSubmitting(true);
     try {
       await enterProviderConsole(providerPasscode);
-      showToast('Signed in to CampusCare Cloud SaaS Provider Console.');
+      showToast(`Signed in to ${PROVIDER_NAME}.`);
     } catch (err) {
-      setErrorMsg(err.message || 'Invalid SaaS Provider passcode.');
+      setErrorMsg(err.message || 'Invalid passcode.');
     } finally {
       setSubmitting(false);
     }
@@ -192,10 +192,10 @@ export function SignInView() {
                 />
                 <div className="min-w-0">
                   <span className="block font-headline text-headline-md text-white leading-tight">
-                    {PROVIDER_PLATFORM_NAME}
+                    {PROVIDER_NAME}
                   </span>
                   <span className="block font-body text-body-sm text-white/80 truncate">
-                    {PROVIDER_NAME}
+                    {PROVIDER_PLATFORM_NAME}
                   </span>
                 </div>
               </>
@@ -217,31 +217,30 @@ export function SignInView() {
           <div className="flex flex-col gap-gutter-md">
             <span className="font-mono text-mono-sm text-white/80">
               {!isSchoolMode
-                ? 'ROOT SAAS CONTROL PLANE (/)'
+                ? PROVIDER_FRONTEND_HOST
                 : `${selectedSchoolSummary?.board || 'CBSE'} · ${selectedSchoolSummary?.district || 'Kashmir Valley'}`}
             </span>
             <h1 className="font-display text-display-lg text-white text-balance">
               {!isSchoolMode
-                ? 'Onboard, white-label, and license every school.'
+                ? 'School portals managed in one place.'
                 : selectedSchoolSummary?.name || 'Welcome to your school portal.'}
             </h1>
-            <p className="font-body text-body-md text-white/85 text-pretty">
-              {!isSchoolMode
-                ? 'Provider console at root (/) to onboard customer schools, assign dedicated /school-slug links, customize themes and logos, and manage plans.'
-                : schoolBrand.tagline ||
-                  'Private, account-isolated portal for students, parents, teachers, accounts, and administration.'}
-            </p>
+            {isSchoolMode && (
+              <p className="font-body text-body-md text-white/85 text-pretty">
+                {schoolBrand.tagline || 'Portal for students, parents, teachers, and staff.'}
+              </p>
+            )}
           </div>
 
           <div className="bg-black/20 rounded-lg p-gutter-md flex items-center justify-between gap-gutter-sm">
             <div>
               <p className="font-body text-label-md text-white">
-                {!isSchoolMode ? 'Customer tenants' : `/${selectedSchoolSummary?.id || ''}`}
+                {!isSchoolMode ? 'Active schools' : `/${selectedSchoolSummary?.id || ''}`}
               </p>
               <p className="font-mono text-mono-sm text-white/80 tabular-nums">
                 {!isSchoolMode
-                  ? `${schools.length} onboarded schools`
-                  : `${selectedSchoolSummary?.grades || 'Classes'} · Private workspace`}
+                  ? `${schools.length} ${schools.length === 1 ? 'school' : 'schools'}`
+                  : `${selectedSchoolSummary?.grades || 'Classes'} · School portal`}
               </p>
             </div>
             <span className="material-symbols-outlined text-[22px] text-white/85" aria-hidden="true">
@@ -266,37 +265,34 @@ export function SignInView() {
                 />
                 <div className="min-w-0">
                   <p className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface truncate">
-                    {PROVIDER_PLATFORM_NAME}
+                    {PROVIDER_NAME}
                   </p>
                   <p className="font-body text-body-sm text-light-on-surface-variant truncate">
-                    {PROVIDER_NAME}
+                    {PROVIDER_PLATFORM_NAME}
                   </p>
                 </div>
               </div>
 
               <div>
                 <span className="font-mono text-mono-sm text-light-on-surface-variant">
-                  {PROVIDER_PLATFORM_NAME.toUpperCase()} · {PROVIDER_FRONTEND_HOST}
+                  {PROVIDER_FRONTEND_HOST}
                 </span>
                 <h2 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface mt-1">
-                  SaaS Provider Firm Sign-In
+                  Administrator Sign-In
                 </h2>
-                <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Manage onboarded schools, custom school color schemes &amp; logos, and share school-specific /slug links.
-                </p>
               </div>
 
               <div className="p-gutter-md rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
                 <div>
                   <p className="font-body text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                    Provider Account · SaaS Admin
+                    {PROVIDER_NAME}
                   </p>
                   <p className="font-mono text-mono-sm text-light-on-surface-variant">
                     founder@campuscare.in
                   </p>
                 </div>
                 <span className="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-md">
-                  {platformProtected ? 'Passcode Required' : 'Firm Access'}
+                  {platformProtected ? 'Passcode Required' : 'Authorized'}
                 </span>
               </div>
 
@@ -306,7 +302,7 @@ export function SignInView() {
                     htmlFor="provider-passcode"
                     className="font-body text-label-md text-light-on-surface-variant"
                   >
-                    Platform SaaS Provider passcode
+                    Admin passcode
                   </label>
                   <div className="relative">
                     <input
@@ -315,7 +311,7 @@ export function SignInView() {
                       required
                       value={providerPasscode}
                       onChange={(e) => setProviderPasscode(e.target.value)}
-                      placeholder="Enter SaaS Provider passcode"
+                      placeholder="Enter passcode"
                       className="w-full rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant pl-gutter-md pr-10 py-gutter-sm font-body text-body-md"
                     />
                     <button
@@ -343,7 +339,7 @@ export function SignInView() {
                 disabled={submitting}
                 className="w-full py-gutter-sm rounded-full bg-[#143C33] text-white font-body text-label-lg cursor-pointer hover:opacity-95"
               >
-                {submitting ? 'Opening SaaS Console...' : 'Enter SaaS Provider Console'}
+                {submitting ? 'Signing in...' : 'Sign in'}
               </button>
             </form>
           ) : (
@@ -559,7 +555,7 @@ export function SignInView() {
                     onClick={exitToPlatformRoot}
                     className="font-body text-label-md text-light-on-surface-variant hover:text-light-on-surface underline cursor-pointer shrink-0"
                   >
-                    Provider Root (/)
+                    Back to {PROVIDER_NAME}
                   </button>
                 </div>
               </div>

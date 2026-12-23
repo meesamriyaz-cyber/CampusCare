@@ -609,7 +609,7 @@ export function CampusProvider({ children }) {
     applyThemeVariables(activeSchool?.branding, inProviderConsole);
     if (typeof document !== 'undefined') {
       document.title = inProviderConsole
-        ? `${PROVIDER_PLATFORM_NAME} by ${PROVIDER_NAME} — B2B School SaaS Platform`
+        ? `${PROVIDER_NAME} · ${PROVIDER_PLATFORM_NAME}`
         : `${activeSchool?.name || 'CampusCare'} — School Portal`;
     }
   }, [activeSchool?.branding, activeSchool?.name, session.realm, session.schoolId]);
@@ -700,7 +700,7 @@ export function CampusProvider({ children }) {
     setStoredSchoolSlug('');
     syncBrowserUrl('/');
     await openRootPlatform(null, '/');
-    showToast('Returned to CampusCare Cloud root (/).');
+    showToast(`Returned to ${PROVIDER_NAME}.`);
   };
 
   const lookupAccountEmail = async (targetSchoolId, email) => {
