@@ -44,7 +44,7 @@ export const MODULE_CATALOG = [
     defaultPriceINR: 2500,
     defaultCycle: 'monthly',
     defaultLicensed: false,
-    status: 'coming_soon',
+    status: 'available',
     envFlag: 'ENABLE_TRANSPORT',
   },
 ];
