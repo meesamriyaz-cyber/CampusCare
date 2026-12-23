@@ -7,6 +7,7 @@ import {
   TIMETABLE_BY_DAY,
 } from '../data/campusData';
 import { formatShortDateLabel, formatTimeLabel, getTodayIsoDate } from '../utils/dates';
+import { resolveApiUrl, resolveWsUrl } from '../utils/api';
 
 const CampusContext = createContext(null);
 const SCHOOL_SLUG_STORAGE_KEY = 'campuscare.schoolSlug';
@@ -126,7 +127,7 @@ export function CampusProvider({ children }) {
     if (tokenRef.current) {
       headers.Authorization = `Bearer ${tokenRef.current}`;
     }
-    const res = await fetch(path, { ...options, headers });
+    const res = await fetch(resolveApiUrl(path), { ...options, headers });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(data.error || 'Request failed');
@@ -428,8 +429,7 @@ export function CampusProvider({ children }) {
 
     const connect = () => {
       if (cancelled || !tokenRef.current) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const socket = new WebSocket(`${protocol}//${window.location.host}/ws/messages`);
+      const socket = new WebSocket(resolveWsUrl('/ws/messages'));
       wsRef.current = socket;
 
       socket.onopen = () => {
