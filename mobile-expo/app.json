@@ -27,10 +27,17 @@
       "expo-router",
       "expo-secure-store",
       "expo-sharing",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": false
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "be0d7a44-0a11-45ed-9ed4-eecc086e3cf3"
+      }
     }
   }
 }

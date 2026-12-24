@@ -13,10 +13,12 @@ import { getTodayIsoDate } from '../lib/format';
 import {
   clearSessionToken,
   readSchoolBranding,
+  readSchoolProfile,
   readSchoolSlug,
   readSessionToken,
   readThemePref,
   saveSchoolBranding,
+  saveSchoolProfile,
   saveSchoolSlug,
   saveSessionToken,
   saveThemePref,
@@ -33,6 +35,8 @@ export function MobileCampusProvider({ children }) {
   const [booting, setBooting] = useState(true);
   const [schools, setSchools] = useState([]);
   const [selectedSchoolSlug, setSelectedSchoolSlug] = useState('');
+  const [schoolLocked, setSchoolLocked] = useState(false);
+  const [cachedSchool, setCachedSchool] = useState(null);
   const [cachedBranding, setCachedBranding] = useState(null);
   const [token, setToken] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
@@ -131,28 +135,54 @@ export function MobileCampusProvider({ children }) {
     let active = true;
     (async () => {
       try {
-        const [savedTheme, savedSlug, savedBranding, savedToken] = await Promise.all([
+        const [savedTheme, savedSlug, savedProfile, savedBranding, savedToken] = await Promise.all([
           readThemePref(),
           readSchoolSlug(),
+          readSchoolProfile(),
           readSchoolBranding(),
           readSessionToken(),
         ]);
         if (!active) return;
         setThemePref(savedTheme || 'system');
-        if (savedSlug) setSelectedSchoolSlug(savedSlug);
-        if (savedBranding) setCachedBranding(savedBranding);
+        if (savedSlug) {
+          setSelectedSchoolSlug(savedSlug);
+          setSchoolLocked(true);
+        } else if (savedProfile?.id) {
+          setSelectedSchoolSlug(savedProfile.id);
+          setSchoolLocked(true);
+        }
+        if (savedProfile) setCachedSchool(savedProfile);
+        if (savedBranding) {
+          setCachedBranding(savedBranding);
+        } else if (savedProfile?.branding) {
+          setCachedBranding(savedProfile.branding);
+        }
 
         const schoolList = await loadSchools().catch(() => []);
         if (!active) return;
-        const resolvedSlug =
-          savedSlug && schoolList.some((s) => s.id === savedSlug)
-            ? savedSlug
-            : schoolList[0]?.id || 'chinar-valley-rajbagh';
-        setSelectedSchoolSlug(resolvedSlug);
-        const resolvedSchool = schoolList.find((s) => s.id === resolvedSlug);
-        if (resolvedSchool?.branding) {
-          setCachedBranding(resolvedSchool.branding);
-          saveSchoolBranding(resolvedSchool.branding).catch(() => {});
+        const effectiveSavedSlug = savedSlug || savedProfile?.id || '';
+        const hasLiveList = schoolList.length > 0;
+        const resolvedSlug = hasLiveList
+          ? effectiveSavedSlug && schoolList.some((s) => s.id === effectiveSavedSlug)
+            ? effectiveSavedSlug
+            : schoolList[0].id
+          : effectiveSavedSlug || '';
+        if (resolvedSlug) {
+          setSelectedSchoolSlug(resolvedSlug);
+          if (effectiveSavedSlug && resolvedSlug === effectiveSavedSlug) {
+            setSchoolLocked(true);
+          }
+        }
+        const resolvedSchool = hasLiveList
+          ? schoolList.find((s) => s.id === resolvedSlug)
+          : null;
+        if (resolvedSchool) {
+          setCachedSchool(resolvedSchool);
+          saveSchoolProfile(resolvedSchool).catch(() => {});
+          if (resolvedSchool.branding) {
+            setCachedBranding(resolvedSchool.branding);
+            saveSchoolBranding(resolvedSchool.branding).catch(() => {});
+          }
         }
 
         if (AI_CHAT_ENV_ENABLED) {
@@ -202,6 +232,7 @@ export function MobileCampusProvider({ children }) {
               setCurrentUser(me.user);
               if (me.user.schoolId) {
                 setSelectedSchoolSlug(me.user.schoolId);
+                setSchoolLocked(true);
                 await saveSchoolSlug(me.user.schoolId);
               }
               await Promise.all([
@@ -316,12 +347,18 @@ export function MobileCampusProvider({ children }) {
 
   const selectSchool = useCallback(
     async (slug) => {
-      setSelectedSchoolSlug(slug);
-      await saveSchoolSlug(slug);
-      const match = schools.find((s) => s.id === slug);
-      if (match?.branding) {
-        setCachedBranding(match.branding);
-        await saveSchoolBranding(match.branding);
+      const cleanSlug = String(slug || '').trim().toLowerCase();
+      setSelectedSchoolSlug(cleanSlug);
+      setSchoolLocked(Boolean(cleanSlug));
+      await saveSchoolSlug(cleanSlug);
+      const match = schools.find((s) => s.id === cleanSlug);
+      if (match) {
+        setCachedSchool(match);
+        await saveSchoolProfile(match);
+        if (match.branding) {
+          setCachedBranding(match.branding);
+          await saveSchoolBranding(match.branding);
+        }
       }
     },
     [schools]
@@ -351,11 +388,23 @@ export function MobileCampusProvider({ children }) {
         tokenRef.current = res.token;
         setToken(res.token);
         setCurrentUser(res.user);
-        setSelectedSchoolSlug(res.schoolId);
-        await Promise.all([
+        const cleanSchoolId = String(res.schoolId || '').trim().toLowerCase();
+        setSelectedSchoolSlug(cleanSchoolId);
+        setSchoolLocked(Boolean(cleanSchoolId));
+        const matchedSchool = schools.find((s) => s.id === cleanSchoolId);
+        const persistOps = [
           saveSessionToken(res.token),
-          saveSchoolSlug(res.schoolId),
-        ]);
+          saveSchoolSlug(cleanSchoolId),
+        ];
+        if (matchedSchool) {
+          setCachedSchool(matchedSchool);
+          persistOps.push(saveSchoolProfile(matchedSchool));
+          if (matchedSchool.branding) {
+            setCachedBranding(matchedSchool.branding);
+            persistOps.push(saveSchoolBranding(matchedSchool.branding));
+          }
+        }
+        await Promise.all(persistOps);
         await Promise.all([
           refreshWorkspace(res.token),
           refreshConversations(res.token),
@@ -365,7 +414,7 @@ export function MobileCampusProvider({ children }) {
         setBusy(false);
       }
     },
-    [refreshConversations, refreshWorkspace]
+    [refreshConversations, refreshWorkspace, schools]
   );
 
   const logout = useCallback(async () => {
@@ -409,15 +458,40 @@ export function MobileCampusProvider({ children }) {
 
   const role = currentUser?.role || '';
   const activeSchoolId = currentUser?.schoolId || selectedSchoolSlug;
-  const activeSchool = snapshot?.school || schools.find((s) => s.id === activeSchoolId) || null;
-  const effectiveBranding = activeSchool?.branding || cachedBranding || null;
+  const cachedMatchesActive =
+    cachedSchool && (!activeSchoolId || cachedSchool.id === activeSchoolId);
+  const activeSchool =
+    snapshot?.school ||
+    schools.find((s) => s.id === activeSchoolId) ||
+    (cachedMatchesActive ? cachedSchool : null);
+  const effectiveBranding =
+    activeSchool?.branding || (cachedMatchesActive ? cachedBranding : null);
 
+  const cachedBrandSigRef = useRef('');
   useEffect(() => {
-    if (activeSchool?.branding) {
+    if (!activeSchool?.id) return;
+    // Only cache live server data (snapshot or /api/schools), not the cached fallback itself
+    const isLiveSource =
+      snapshot?.school?.id === activeSchool.id ||
+      schools.some((s) => s.id === activeSchool.id);
+    if (!isLiveSource) return;
+    const sig = JSON.stringify({
+      id: activeSchool.id,
+      name: activeSchool.name || '',
+      shortName: activeSchool.shortName || '',
+      district: activeSchool.district || '',
+      board: activeSchool.board || '',
+      branding: activeSchool.branding || null,
+    });
+    if (cachedBrandSigRef.current === sig) return;
+    cachedBrandSigRef.current = sig;
+    setCachedSchool(activeSchool);
+    saveSchoolProfile(activeSchool).catch(() => {});
+    if (activeSchool.branding) {
       setCachedBranding(activeSchool.branding);
       saveSchoolBranding(activeSchool.branding).catch(() => {});
     }
-  }, [activeSchool?.id, activeSchool?.branding]);
+  }, [activeSchool, schools, snapshot?.school?.id]);
 
   const colors = useMemo(
     () => getColors(darkMode, effectiveBranding),
@@ -438,6 +512,7 @@ export function MobileCampusProvider({ children }) {
     activeSchool,
     schools,
     selectedSchoolSlug,
+    schoolLocked,
     selectSchool,
     darkMode,
     colors,

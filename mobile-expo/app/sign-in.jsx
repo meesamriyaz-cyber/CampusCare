@@ -31,6 +31,7 @@ export default function SignInScreen() {
     schools,
     activeSchool,
     selectedSchoolSlug,
+    schoolLocked,
     selectSchool,
     login,
     loadSchools,
@@ -41,7 +42,10 @@ export default function SignInScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [showSchoolPicker, setShowSchoolPicker] = useState(false);
   const [error, setError] = useState('');
+
+  const pickerVisible = !schoolLocked || !activeSchool || showSchoolPicker;
 
   const handleSignIn = async () => {
     setError('');
@@ -116,57 +120,92 @@ export default function SignInScreen() {
           <Card colors={colors} style={{ gap: 14 }}>
             <View style={{ gap: 8 }}>
               <View style={styles.rowBetween}>
-                <Text style={[styles.label, { color: colors.textMuted }]}>SELECT SCHOOL</Text>
-                {schools.length === 0 ? (
+                <Text style={[styles.label, { color: colors.textMuted }]}>
+                  {pickerVisible ? 'SELECT SCHOOL' : 'LOCKED SCHOOL PORTAL'}
+                </Text>
+                {!pickerVisible ? (
+                  <Pressable onPress={() => setShowSchoolPicker(true)}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
+                      Switch school
+                    </Text>
+                  </Pressable>
+                ) : schools.length === 0 ? (
                   <Pressable onPress={() => loadSchools().catch(() => {})}>
                     <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
                       Retry
                     </Text>
                   </Pressable>
+                ) : schoolLocked && activeSchool ? (
+                  <Pressable onPress={() => setShowSchoolPicker(false)}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
+                      Keep school
+                    </Text>
+                  </Pressable>
                 ) : null}
               </View>
-              {schools.length === 0 ? (
-                <Text style={{ fontSize: 12.5, color: colors.textMuted }}>
-                  No schools loaded yet. Check your network and tap Retry.
-                </Text>
-              ) : (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ marginHorizontal: -16 }}
-                  contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
-                >
-                  {schools.map((school) => {
-                    const active = school.id === selectedSchoolSlug;
-                    return (
-                      <Pressable
-                        key={school.id}
-                        onPress={() => selectSchool(school.id)}
-                        style={[
-                          styles.schoolChip,
-                          {
-                            backgroundColor: active ? colors.primary : colors.cardLow,
-                            borderColor: active ? colors.primary : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 13,
-                            fontWeight: '700',
-                            color: active ? colors.onPrimary || '#FFFFFF' : colors.text,
+              {pickerVisible ? (
+                schools.length === 0 ? (
+                  <Text style={{ fontSize: 12.5, color: colors.textMuted }}>
+                    No schools loaded yet. Check your network and tap Retry.
+                  </Text>
+                ) : (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ marginHorizontal: -16 }}
+                    contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+                  >
+                    {schools.map((school) => {
+                      const active = school.id === selectedSchoolSlug;
+                      return (
+                        <Pressable
+                          key={school.id}
+                          onPress={() => {
+                            selectSchool(school.id);
+                            setShowSchoolPicker(false);
                           }}
+                          style={[
+                            styles.schoolChip,
+                            {
+                              backgroundColor: active ? colors.primary : colors.cardLow,
+                              borderColor: active ? colors.primary : colors.border,
+                            },
+                          ]}
                         >
-                          {school.shortName || school.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                          <Text
+                            style={{
+                              fontSize: 13,
+                              fontWeight: '700',
+                              color: active ? colors.onPrimary || '#FFFFFF' : colors.text,
+                            }}
+                          >
+                            {school.shortName || school.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                )
+              ) : (
+                <View
+                  style={[
+                    styles.lockedSchoolBox,
+                    { backgroundColor: colors.cardLow, borderColor: colors.border },
+                  ]}
+                >
+                  <Ionicons name="lock-closed-outline" size={14} color={colors.primary} />
+                  <Text
+                    numberOfLines={1}
+                    style={{ flex: 1, fontSize: 13, fontWeight: '700', color: colors.text }}
+                  >
+                    {activeSchool.name}
+                  </Text>
+                </View>
               )}
               {activeSchool?.branding?.tagline ? (
                 <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '600' }}>
-                  {activeSchool.name} · {activeSchool.branding.tagline}
+                  {pickerVisible ? `${activeSchool.name} · ` : ''}
+                  {activeSchool.branding.tagline}
                 </Text>
               ) : null}
             </View>
@@ -313,6 +352,15 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     justifyContent: 'center',
+  },
+  lockedSchoolBox: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   input: {
     minHeight: 48,
