@@ -579,10 +579,41 @@ export function SaaSProviderConsole() {
                                 {' '}
                                 · {breakdown.licensedAddonCount} add-on
                                 {breakdown.licensedAddonCount > 1 ? 's' : ''} (
-                                {formatINR(breakdown.addonMonthlyINR)}/mo)
+                                {breakdown.addonMonthlyINR > 0
+                                  ? `${formatINR(breakdown.addonMonthlyINR)}/mo`
+                                  : ''}
+                                {breakdown.addonMonthlyINR > 0 && breakdown.addonOneTimeINR > 0
+                                  ? ' + '
+                                  : ''}
+                                {breakdown.addonOneTimeINR > 0
+                                  ? `${formatINR(breakdown.addonOneTimeINR)} one-time`
+                                  : ''}
+                                {breakdown.addonMonthlyINR === 0 &&
+                                breakdown.addonOneTimeINR === 0
+                                  ? formatINR(0)
+                                  : ''}
+                                )
                               </span>
                             )}
                             {breakdown.gstRate > 0 && <span> · +{breakdown.gstRate}% GST</span>}
+                            {(breakdown.recurringMonthlyExGstINR > 0 ||
+                              breakdown.oneTimeExGstINR > 0) && (
+                              <span className="font-semibold text-light-primary dark:text-dark-primary">
+                                {' '}
+                                → Total{' '}
+                                {breakdown.planType === 'one_time'
+                                  ? `${formatINR(breakdown.oneTimeIncGstINR)} upfront${
+                                      breakdown.recurringMonthlyExGstINR > 0
+                                        ? ` + ${formatINR(breakdown.recurringMonthlyIncGstINR)}/mo`
+                                        : ''
+                                    }`
+                                  : `${formatINR(breakdown.recurringMonthlyIncGstINR)}/mo${
+                                      breakdown.oneTimeExGstINR > 0
+                                        ? ` + ${formatINR(breakdown.oneTimeIncGstINR)} upfront`
+                                        : ''
+                                    }`}
+                              </span>
+                            )}
                           </div>
                           <div>
                             <span className={nearLimit ? 'text-light-error font-semibold' : ''}>
@@ -1932,10 +1963,26 @@ export function SaaSProviderConsole() {
                     <span>{formatINR(previewBreakdown.amcMonthlyINR)}/mo eq.</span>
                   </div>
                 )}
-                {previewBreakdown.addonMonthlyINR > 0 && (
+                {(previewBreakdown.addonMonthlyINR > 0 || previewBreakdown.addonOneTimeINR > 0) && (
                   <div className="flex justify-between text-light-on-surface-variant">
                     <span>Licensed add-ons ({previewBreakdown.licensedAddonCount})</span>
-                    <span>{formatINR(previewBreakdown.addonMonthlyINR)}/mo eq.</span>
+                    <span>
+                      {previewBreakdown.addonMonthlyINR > 0
+                        ? `${formatINR(previewBreakdown.addonMonthlyINR)}/mo eq.`
+                        : ''}
+                      {previewBreakdown.addonMonthlyINR > 0 && previewBreakdown.addonOneTimeINR > 0
+                        ? ' + '
+                        : ''}
+                      {previewBreakdown.addonOneTimeINR > 0
+                        ? `${formatINR(previewBreakdown.addonOneTimeINR)} one-time`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+                {previewBreakdown.setupFeeINR > 0 && (
+                  <div className="flex justify-between text-light-on-surface-variant">
+                    <span>Setup / onboarding fee</span>
+                    <span>{formatINR(previewBreakdown.setupFeeINR)} one-time</span>
                   </div>
                 )}
                 {previewBreakdown.recurringMonthlyExGstINR > 0 && (

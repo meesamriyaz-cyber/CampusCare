@@ -369,8 +369,38 @@ export function SchoolAdminWorkspace() {
             {planTitle} ({cycleLabel})
           </p>
           <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-            {formatINR(billingBreakdown.baseNetINR)}
-            {billingBreakdown.gstRate > 0 ? ` +${billingBreakdown.gstRate}% GST` : ''} ·{' '}
+            {billingBreakdown.planType === 'one_time' ? (
+              <>
+                <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  Total {formatINR(billingBreakdown.oneTimeIncGstINR)}
+                </span>
+                {billingBreakdown.recurringMonthlyExGstINR > 0
+                  ? ` + ${formatINR(billingBreakdown.recurringMonthlyIncGstINR)}/mo`
+                  : ''}
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  Total {formatINR(billingBreakdown.recurringMonthlyIncGstINR)}/mo
+                </span>
+                {billingBreakdown.cycleMonths === 12
+                  ? ` (${formatINR(billingBreakdown.recurringAnnualIncGstINR)}/yr)`
+                  : billingBreakdown.cycleMonths > 1
+                    ? ` (${formatINR(
+                        billingBreakdown.recurringMonthlyIncGstINR * billingBreakdown.cycleMonths
+                      )}/${billingBreakdown.cycleMonths === 3 ? 'qtr' : '6mo'})`
+                    : ''}
+                {billingBreakdown.oneTimeExGstINR > 0
+                  ? ` + ${formatINR(billingBreakdown.oneTimeIncGstINR)} upfront`
+                  : ''}
+              </>
+            )}
+            {billingBreakdown.licensedAddonCount > 0
+              ? ` · incl. ${billingBreakdown.licensedAddonCount} add-on${
+                  billingBreakdown.licensedAddonCount > 1 ? 's' : ''
+                }`
+              : ''}
+            {billingBreakdown.gstRate > 0 ? ` · incl. ${billingBreakdown.gstRate}% GST` : ''} ·{' '}
             {billing.status === 'Trial' && billing.trialEndsAt
               ? `Trial ends ${billing.trialEndsAt}`
               : billing.renewalIsoDate || billing.renewalDate}
@@ -1119,16 +1149,98 @@ export function SchoolAdminWorkspace() {
                   {billingBreakdown.discountINR > 0
                     ? ` (after ${formatINR(billingBreakdown.discountINR)} disc.)`
                     : ''}
-                  {billingBreakdown.gstRate > 0 ? ` +${billingBreakdown.gstRate}% GST` : ''}
                 </span>
               </div>
+              {billingBreakdown.amcMonthlyINR > 0 && (
+                <div className="py-gutter-xs flex justify-between gap-2">
+                  <span className="text-light-on-surface-variant">
+                    Annual AMC ({formatINR(billingBreakdown.amcAnnualINR)}/yr)
+                  </span>
+                  <span className="font-mono text-mono-sm tabular-nums text-right">
+                    {formatINR(billingBreakdown.amcMonthlyINR)} / mo eq.
+                  </span>
+                </div>
+              )}
               {billingBreakdown.licensedAddonCount > 0 && (
                 <div className="py-gutter-xs flex justify-between gap-2">
                   <span className="text-light-on-surface-variant">
                     Add-on modules ({billingBreakdown.licensedAddonCount})
                   </span>
-                  <span className="font-mono text-mono-sm tabular-nums">
-                    {formatINR(billingBreakdown.addonMonthlyINR)} / mo eq.
+                  <span className="font-mono text-mono-sm tabular-nums text-right">
+                    {billingBreakdown.addonMonthlyINR > 0
+                      ? `${formatINR(billingBreakdown.addonMonthlyINR)} / mo eq.`
+                      : ''}
+                    {billingBreakdown.addonMonthlyINR > 0 && billingBreakdown.addonOneTimeINR > 0
+                      ? ' + '
+                      : ''}
+                    {billingBreakdown.addonOneTimeINR > 0
+                      ? `${formatINR(billingBreakdown.addonOneTimeINR)} one-time`
+                      : ''}
+                    {billingBreakdown.addonMonthlyINR === 0 && billingBreakdown.addonOneTimeINR === 0
+                      ? formatINR(0)
+                      : ''}
+                  </span>
+                </div>
+              )}
+              {billingBreakdown.setupFeeINR > 0 && (
+                <div className="py-gutter-xs flex justify-between gap-2">
+                  <span className="text-light-on-surface-variant">Setup / onboarding fee</span>
+                  <span className="font-mono text-mono-sm tabular-nums text-right">
+                    {formatINR(billingBreakdown.setupFeeINR)} one-time
+                  </span>
+                </div>
+              )}
+              {billingBreakdown.gstRate > 0 &&
+                (billingBreakdown.recurringMonthlyGstINR > 0 ||
+                  billingBreakdown.oneTimeGstINR > 0) && (
+                  <div className="py-gutter-xs flex justify-between gap-2">
+                    <span className="text-light-on-surface-variant">
+                      GST ({billingBreakdown.gstRate}%)
+                    </span>
+                    <span className="font-mono text-mono-sm tabular-nums text-right">
+                      {billingBreakdown.recurringMonthlyGstINR > 0
+                        ? `${formatINR(billingBreakdown.recurringMonthlyGstINR)} / mo eq.`
+                        : ''}
+                      {billingBreakdown.recurringMonthlyGstINR > 0 &&
+                      billingBreakdown.oneTimeGstINR > 0
+                        ? ' + '
+                        : ''}
+                      {billingBreakdown.oneTimeGstINR > 0
+                        ? `${formatINR(billingBreakdown.oneTimeGstINR)} one-time`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+              {billingBreakdown.recurringMonthlyExGstINR > 0 && (
+                <div className="py-gutter-xs flex justify-between gap-2 font-semibold text-light-primary dark:text-dark-primary">
+                  <span>
+                    Total recurring
+                    {billingBreakdown.gstRate > 0
+                      ? ` (incl. ${billingBreakdown.gstRate}% GST)`
+                      : ''}
+                  </span>
+                  <span className="font-mono text-mono-sm tabular-nums text-right">
+                    {formatINR(billingBreakdown.recurringMonthlyIncGstINR)} / mo
+                    {billingBreakdown.cycleMonths === 12
+                      ? ` (${formatINR(billingBreakdown.recurringAnnualIncGstINR)}/yr)`
+                      : billingBreakdown.cycleMonths > 1
+                        ? ` (${formatINR(
+                            billingBreakdown.recurringMonthlyIncGstINR * billingBreakdown.cycleMonths
+                          )}/${billingBreakdown.cycleMonths === 3 ? 'qtr' : '6mo'})`
+                        : ''}
+                  </span>
+                </div>
+              )}
+              {billingBreakdown.oneTimeExGstINR > 0 && (
+                <div className="py-gutter-xs flex justify-between gap-2 font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  <span>
+                    Total upfront / one-time
+                    {billingBreakdown.gstRate > 0
+                      ? ` (incl. ${billingBreakdown.gstRate}% GST)`
+                      : ''}
+                  </span>
+                  <span className="font-mono text-mono-sm tabular-nums text-right">
+                    {formatINR(billingBreakdown.oneTimeIncGstINR)}
                   </span>
                 </div>
               )}

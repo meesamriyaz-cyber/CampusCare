@@ -555,10 +555,50 @@ export function CampusSettingsView() {
               <span>
                 Plan: {planTitle} ({cycleLabel}) · {billing.status || 'Active'}
               </span>
+              <span className="font-semibold">
+                Total:{' '}
+                {billingBreakdown.planType === 'one_time'
+                  ? `${formatINR(billingBreakdown.oneTimeIncGstINR)} upfront${
+                      billingBreakdown.recurringMonthlyExGstINR > 0
+                        ? ` + ${formatINR(billingBreakdown.recurringMonthlyIncGstINR)}/mo`
+                        : ''
+                    }`
+                  : `${formatINR(billingBreakdown.recurringMonthlyIncGstINR)}/mo${
+                      billingBreakdown.cycleMonths === 12
+                        ? ` (${formatINR(billingBreakdown.recurringAnnualIncGstINR)}/yr)`
+                        : billingBreakdown.cycleMonths > 1
+                          ? ` (${formatINR(
+                              billingBreakdown.recurringMonthlyIncGstINR *
+                                billingBreakdown.cycleMonths
+                            )}/${billingBreakdown.cycleMonths === 3 ? 'qtr' : '6mo'})`
+                          : ''
+                    }${
+                      billingBreakdown.oneTimeExGstINR > 0
+                        ? ` + ${formatINR(billingBreakdown.oneTimeIncGstINR)} upfront`
+                        : ''
+                    }`}
+                {billingBreakdown.gstRate > 0 ? ` (incl. ${billingBreakdown.gstRate}% GST)` : ''}
+              </span>
               <span>
-                Fee: {formatINR(billingBreakdown.baseNetINR)}
-                {billingBreakdown.gstRate > 0 ? ` +${billingBreakdown.gstRate}% GST` : ''} · Seats:{' '}
-                {Number(billing.seatLimit || 1500).toLocaleString('en-IN')}
+                Base: {formatINR(billingBreakdown.baseNetINR)}
+                {billingBreakdown.licensedAddonCount > 0
+                  ? ` + ${billingBreakdown.licensedAddonCount} add-on${
+                      billingBreakdown.licensedAddonCount > 1 ? 's' : ''
+                    } (${
+                      billingBreakdown.addonMonthlyINR > 0
+                        ? `${formatINR(billingBreakdown.addonMonthlyINR)}/mo`
+                        : ''
+                    }${
+                      billingBreakdown.addonMonthlyINR > 0 && billingBreakdown.addonOneTimeINR > 0
+                        ? ' + '
+                        : ''
+                    }${
+                      billingBreakdown.addonOneTimeINR > 0
+                        ? `${formatINR(billingBreakdown.addonOneTimeINR)} one-time`
+                        : ''
+                    })`
+                  : ''}{' '}
+                · Seats: {Number(billing.seatLimit || 1500).toLocaleString('en-IN')}
                 {billing.staffSeatLimit > 0 ? ` (${billing.staffSeatLimit} staff)` : ''}
               </span>
               <span>
