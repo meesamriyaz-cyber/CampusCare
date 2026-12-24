@@ -6,7 +6,12 @@ import {
   getPlanDisplayName,
   ROLE_META,
 } from '../data/campusData';
-import { isSchoolModuleLicensed, MODULE_CATALOG } from '../data/moduleCatalog';
+import {
+  formatAddonCycleSuffix,
+  getLicensedAddonDetails,
+  isSchoolModuleLicensed,
+  MODULE_CATALOG,
+} from '../data/moduleCatalog';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
 
@@ -74,6 +79,7 @@ export function CampusSettingsView() {
     billing,
     activeSchool?.moduleEntitlements || {}
   );
+  const licensedAddons = getLicensedAddonDetails(activeSchool?.moduleEntitlements || {});
   const planTitle = getPlanDisplayName(billing);
   const cycleLabel = getBillingCycleLabel(billing);
   const isSchoolAdmin = role === 'school_admin';
@@ -340,13 +346,8 @@ export function CampusSettingsView() {
                 const licensed = isSchoolModuleLicensed(activeSchool, meta.id);
                 const comingSoon = meta.status === 'coming_soon';
                 const ent = activeSchool?.moduleEntitlements?.[meta.id];
-                const priceINR = ent?.priceINR ?? meta.defaultPriceINR;
-                const cycleSuffix =
-                  ent?.billingCycle === 'annual'
-                    ? '/yr'
-                    : ent?.billingCycle === 'one_time'
-                      ? ' one-time'
-                      : '/mo';
+                const priceINR = Math.max(0, Math.round(Number(ent?.priceINR ?? meta.defaultPriceINR) || 0));
+                const cycleSuffix = formatAddonCycleSuffix(ent?.billingCycle || meta.defaultCycle);
                 const checked = licensed && draft.modules?.[toggleKey] !== false;
                 return (
                   <div
@@ -368,7 +369,9 @@ export function CampusSettingsView() {
                           {comingSoon
                             ? 'Coming Soon'
                             : licensed
-                              ? 'Licensed'
+                              ? priceINR > 0
+                                ? `Licensed · ${formatINR(priceINR)}${cycleSuffix}`
+                                : 'Licensed · Included'
                               : `Add-On · ${formatINR(priceINR)}${cycleSuffix}`}
                         </span>
                       </p>
@@ -596,11 +599,28 @@ export function CampusSettingsView() {
                       billingBreakdown.addonOneTimeINR > 0
                         ? `${formatINR(billingBreakdown.addonOneTimeINR)} one-time`
                         : ''
+                    }${
+                      billingBreakdown.addonMonthlyINR === 0 &&
+                      billingBreakdown.addonOneTimeINR === 0
+                        ? 'Included'
+                        : ''
                     })`
                   : ''}{' '}
                 · Seats: {Number(billing.seatLimit || 1500).toLocaleString('en-IN')}
                 {billing.staffSeatLimit > 0 ? ` (${billing.staffSeatLimit} staff)` : ''}
               </span>
+              {licensedAddons.length > 0 && (
+                <span className="font-body text-[12px] text-light-on-primary-container">
+                  Add-ons:{' '}
+                  {licensedAddons
+                    .map((item) =>
+                      item.priceINR > 0
+                        ? `${item.shortLabel} ${formatINR(item.priceINR)}${item.cycleSuffix}`
+                        : `${item.shortLabel} (Included)`
+                    )
+                    .join(' · ')}
+                </span>
+              )}
               <span>
                 {billing.status === 'Trial' && billing.trialEndsAt
                   ? `Trial ends: ${billing.trialEndsAt}`

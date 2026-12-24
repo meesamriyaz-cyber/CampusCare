@@ -69,6 +69,33 @@ export function isSchoolModuleActive(school, moduleId) {
   return school?.modules?.[`${moduleId}Enabled`] !== false;
 }
 
+export function formatAddonCycleSuffix(cycle) {
+  if (cycle === 'quarterly') return '/qtr';
+  if (cycle === 'half_yearly') return '/6 mo';
+  if (cycle === 'annual') return '/yr';
+  if (cycle === 'one_time') return ' one-time';
+  return '/mo';
+}
+
+export function getLicensedAddonDetails(moduleEntitlements = {}) {
+  const items = [];
+  for (const meta of MODULE_CATALOG) {
+    const ent = moduleEntitlements?.[meta.id];
+    if (!ent?.licensed) continue;
+    const priceINR = Math.max(0, Math.round(Number(ent.priceINR) || 0));
+    const billingCycle = ent.billingCycle || meta.defaultCycle;
+    items.push({
+      id: meta.id,
+      name: meta.name,
+      shortLabel: meta.shortLabel,
+      priceINR,
+      billingCycle,
+      cycleSuffix: formatAddonCycleSuffix(billingCycle),
+    });
+  }
+  return items;
+}
+
 export function createDefaultEntitlements() {
   const out = {};
   for (const meta of MODULE_CATALOG) {

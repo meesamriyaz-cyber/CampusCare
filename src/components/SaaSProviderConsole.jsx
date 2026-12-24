@@ -1877,7 +1877,13 @@ export function SaaSProviderConsole() {
                               </button>
                             )}
                             <span className="font-mono text-[11px] text-light-on-surface-variant">
-                              {comingSoon ? 'Roadmap' : ent.licensed ? 'Licensed' : 'Locked'}
+                              {comingSoon
+                                ? 'Roadmap'
+                                : ent.licensed
+                                  ? Number(ent.priceINR) > 0
+                                    ? 'Licensed'
+                                    : 'Licensed · ₹0'
+                                  : 'Locked'}
                             </span>
                           </div>
                         </div>
@@ -1963,20 +1969,52 @@ export function SaaSProviderConsole() {
                     <span>{formatINR(previewBreakdown.amcMonthlyINR)}/mo eq.</span>
                   </div>
                 )}
-                {(previewBreakdown.addonMonthlyINR > 0 || previewBreakdown.addonOneTimeINR > 0) && (
-                  <div className="flex justify-between text-light-on-surface-variant">
-                    <span>Licensed add-ons ({previewBreakdown.licensedAddonCount})</span>
-                    <span>
-                      {previewBreakdown.addonMonthlyINR > 0
-                        ? `${formatINR(previewBreakdown.addonMonthlyINR)}/mo eq.`
-                        : ''}
-                      {previewBreakdown.addonMonthlyINR > 0 && previewBreakdown.addonOneTimeINR > 0
-                        ? ' + '
-                        : ''}
-                      {previewBreakdown.addonOneTimeINR > 0
-                        ? `${formatINR(previewBreakdown.addonOneTimeINR)} one-time`
-                        : ''}
-                    </span>
+                {previewBreakdown.licensedAddonCount > 0 && (
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex justify-between text-light-on-surface-variant">
+                      <span>Licensed add-ons ({previewBreakdown.licensedAddonCount})</span>
+                      <span>
+                        {previewBreakdown.addonMonthlyINR > 0
+                          ? `${formatINR(previewBreakdown.addonMonthlyINR)}/mo eq.`
+                          : ''}
+                        {previewBreakdown.addonMonthlyINR > 0 &&
+                        previewBreakdown.addonOneTimeINR > 0
+                          ? ' + '
+                          : ''}
+                        {previewBreakdown.addonOneTimeINR > 0
+                          ? `${formatINR(previewBreakdown.addonOneTimeINR)} one-time`
+                          : ''}
+                        {previewBreakdown.addonMonthlyINR === 0 &&
+                        previewBreakdown.addonOneTimeINR === 0
+                          ? 'Included (₹0)'
+                          : ''}
+                      </span>
+                    </div>
+                    {MODULE_CATALOG.filter((m) => activePreview.moduleEntitlements?.[m.id]?.licensed).map(
+                      (m) => {
+                        const ent = activePreview.moduleEntitlements?.[m.id];
+                        const price = Math.max(0, Math.round(Number(ent?.priceINR) || 0));
+                        const suffix =
+                          ent?.billingCycle === 'annual'
+                            ? '/yr'
+                            : ent?.billingCycle === 'quarterly'
+                              ? '/qtr'
+                              : ent?.billingCycle === 'half_yearly'
+                                ? '/6 mo'
+                                : ent?.billingCycle === 'one_time'
+                                  ? ' one-time'
+                                  : '/mo';
+                        return (
+                          <div
+                            key={m.id}
+                            className="flex justify-between pl-2 text-[10px] text-light-on-surface-variant/80"
+                          >
+                            <span>· {m.shortLabel}</span>
+                            <span>{price > 0 ? `${formatINR(price)}${suffix}` : 'Included (₹0)'}</span>
+                          </div>
+                        );
+                      }
+                    )}
                   </div>
                 )}
                 {previewBreakdown.setupFeeINR > 0 && (

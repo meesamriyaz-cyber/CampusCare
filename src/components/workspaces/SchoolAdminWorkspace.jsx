@@ -8,6 +8,7 @@ import {
   getSchoolRoleProfiles,
   ROLE_META,
 } from '../../data/campusData';
+import { getLicensedAddonDetails } from '../../data/moduleCatalog';
 import { useCampus } from '../../context/CampusContext';
 import { SchoolLogo } from '../SchoolLogo';
 import { downloadSafeCsv } from '../../utils/csv';
@@ -97,6 +98,7 @@ export function SchoolAdminWorkspace() {
     billing,
     activeSchool?.moduleEntitlements || {}
   );
+  const licensedAddons = getLicensedAddonDetails(activeSchool?.moduleEntitlements || {});
   const planTitle = getPlanDisplayName(billing);
   const cycleLabel = getBillingCycleLabel(billing);
   const branding = activeSchool?.branding || {};
@@ -1162,24 +1164,42 @@ export function SchoolAdminWorkspace() {
                 </div>
               )}
               {billingBreakdown.licensedAddonCount > 0 && (
-                <div className="py-gutter-xs flex justify-between gap-2">
-                  <span className="text-light-on-surface-variant">
-                    Add-on modules ({billingBreakdown.licensedAddonCount})
-                  </span>
-                  <span className="font-mono text-mono-sm tabular-nums text-right">
-                    {billingBreakdown.addonMonthlyINR > 0
-                      ? `${formatINR(billingBreakdown.addonMonthlyINR)} / mo eq.`
-                      : ''}
-                    {billingBreakdown.addonMonthlyINR > 0 && billingBreakdown.addonOneTimeINR > 0
-                      ? ' + '
-                      : ''}
-                    {billingBreakdown.addonOneTimeINR > 0
-                      ? `${formatINR(billingBreakdown.addonOneTimeINR)} one-time`
-                      : ''}
-                    {billingBreakdown.addonMonthlyINR === 0 && billingBreakdown.addonOneTimeINR === 0
-                      ? formatINR(0)
-                      : ''}
-                  </span>
+                <div className="py-gutter-xs flex flex-col gap-1">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-light-on-surface-variant">
+                      Add-on modules ({billingBreakdown.licensedAddonCount})
+                    </span>
+                    <span className="font-mono text-mono-sm tabular-nums text-right">
+                      {billingBreakdown.addonMonthlyINR > 0
+                        ? `${formatINR(billingBreakdown.addonMonthlyINR)} / mo eq.`
+                        : ''}
+                      {billingBreakdown.addonMonthlyINR > 0 && billingBreakdown.addonOneTimeINR > 0
+                        ? ' + '
+                        : ''}
+                      {billingBreakdown.addonOneTimeINR > 0
+                        ? `${formatINR(billingBreakdown.addonOneTimeINR)} one-time`
+                        : ''}
+                      {billingBreakdown.addonMonthlyINR === 0 &&
+                      billingBreakdown.addonOneTimeINR === 0
+                        ? 'Included'
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-0.5 pl-2">
+                    {licensedAddons.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex justify-between gap-2 font-mono text-[11px] text-light-on-surface-variant tabular-nums"
+                      >
+                        <span>{item.name}</span>
+                        <span>
+                          {item.priceINR > 0
+                            ? `${formatINR(item.priceINR)}${item.cycleSuffix}`
+                            : 'Included (₹0)'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
               {billingBreakdown.setupFeeINR > 0 && (
