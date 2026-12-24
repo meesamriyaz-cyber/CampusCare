@@ -579,10 +579,41 @@ export function SaaSProviderConsole() {
                                 {' '}
                                 · {breakdown.licensedAddonCount} add-on
                                 {breakdown.licensedAddonCount > 1 ? 's' : ''} (
-                                {formatINR(breakdown.addonMonthlyINR)}/mo)
+                                {breakdown.addonMonthlyINR > 0
+                                  ? `${formatINR(breakdown.addonMonthlyINR)}/mo`
+                                  : ''}
+                                {breakdown.addonMonthlyINR > 0 && breakdown.addonOneTimeINR > 0
+                                  ? ' + '
+                                  : ''}
+                                {breakdown.addonOneTimeINR > 0
+                                  ? `${formatINR(breakdown.addonOneTimeINR)} one-time`
+                                  : ''}
+                                {breakdown.addonMonthlyINR === 0 &&
+                                breakdown.addonOneTimeINR === 0
+                                  ? formatINR(0)
+                                  : ''}
+                                )
                               </span>
                             )}
                             {breakdown.gstRate > 0 && <span> · +{breakdown.gstRate}% GST</span>}
+                            {(breakdown.recurringMonthlyExGstINR > 0 ||
+                              breakdown.oneTimeExGstINR > 0) && (
+                              <span className="font-semibold text-light-primary dark:text-dark-primary">
+                                {' '}
+                                → Total{' '}
+                                {breakdown.planType === 'one_time'
+                                  ? `${formatINR(breakdown.oneTimeIncGstINR)} upfront${
+                                      breakdown.recurringMonthlyExGstINR > 0
+                                        ? ` + ${formatINR(breakdown.recurringMonthlyIncGstINR)}/mo`
+                                        : ''
+                                    }`
+                                  : `${formatINR(breakdown.recurringMonthlyIncGstINR)}/mo${
+                                      breakdown.oneTimeExGstINR > 0
+                                        ? ` + ${formatINR(breakdown.oneTimeIncGstINR)} upfront`
+                                        : ''
+                                    }`}
+                              </span>
+                            )}
                           </div>
                           <div>
                             <span className={nearLimit ? 'text-light-error font-semibold' : ''}>
@@ -1846,7 +1877,13 @@ export function SaaSProviderConsole() {
                               </button>
                             )}
                             <span className="font-mono text-[11px] text-light-on-surface-variant">
-                              {comingSoon ? 'Roadmap' : ent.licensed ? 'Licensed' : 'Locked'}
+                              {comingSoon
+                                ? 'Roadmap'
+                                : ent.licensed
+                                  ? Number(ent.priceINR) > 0
+                                    ? 'Licensed'
+                                    : 'Licensed · ₹0'
+                                  : 'Locked'}
                             </span>
                           </div>
                         </div>
@@ -1932,10 +1969,58 @@ export function SaaSProviderConsole() {
                     <span>{formatINR(previewBreakdown.amcMonthlyINR)}/mo eq.</span>
                   </div>
                 )}
-                {previewBreakdown.addonMonthlyINR > 0 && (
+                {previewBreakdown.licensedAddonCount > 0 && (
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex justify-between text-light-on-surface-variant">
+                      <span>Licensed add-ons ({previewBreakdown.licensedAddonCount})</span>
+                      <span>
+                        {previewBreakdown.addonMonthlyINR > 0
+                          ? `${formatINR(previewBreakdown.addonMonthlyINR)}/mo eq.`
+                          : ''}
+                        {previewBreakdown.addonMonthlyINR > 0 &&
+                        previewBreakdown.addonOneTimeINR > 0
+                          ? ' + '
+                          : ''}
+                        {previewBreakdown.addonOneTimeINR > 0
+                          ? `${formatINR(previewBreakdown.addonOneTimeINR)} one-time`
+                          : ''}
+                        {previewBreakdown.addonMonthlyINR === 0 &&
+                        previewBreakdown.addonOneTimeINR === 0
+                          ? 'Included (₹0)'
+                          : ''}
+                      </span>
+                    </div>
+                    {MODULE_CATALOG.filter((m) => activePreview.moduleEntitlements?.[m.id]?.licensed).map(
+                      (m) => {
+                        const ent = activePreview.moduleEntitlements?.[m.id];
+                        const price = Math.max(0, Math.round(Number(ent?.priceINR) || 0));
+                        const suffix =
+                          ent?.billingCycle === 'annual'
+                            ? '/yr'
+                            : ent?.billingCycle === 'quarterly'
+                              ? '/qtr'
+                              : ent?.billingCycle === 'half_yearly'
+                                ? '/6 mo'
+                                : ent?.billingCycle === 'one_time'
+                                  ? ' one-time'
+                                  : '/mo';
+                        return (
+                          <div
+                            key={m.id}
+                            className="flex justify-between pl-2 text-[10px] text-light-on-surface-variant/80"
+                          >
+                            <span>· {m.shortLabel}</span>
+                            <span>{price > 0 ? `${formatINR(price)}${suffix}` : 'Included (₹0)'}</span>
+                          </div>
+                        );
+                      }
+                    )}
+                  </div>
+                )}
+                {previewBreakdown.setupFeeINR > 0 && (
                   <div className="flex justify-between text-light-on-surface-variant">
-                    <span>Licensed add-ons ({previewBreakdown.licensedAddonCount})</span>
-                    <span>{formatINR(previewBreakdown.addonMonthlyINR)}/mo eq.</span>
+                    <span>Setup / onboarding fee</span>
+                    <span>{formatINR(previewBreakdown.setupFeeINR)} one-time</span>
                   </div>
                 )}
                 {previewBreakdown.recurringMonthlyExGstINR > 0 && (
