@@ -30,6 +30,11 @@ import {
   studentSectionOf,
 } from '../../src/lib/format';
 import { shareCsvFile } from '../../src/lib/exports';
+import {
+  computeBillingBreakdown,
+  getBillingCycleLabel,
+  getPlanDisplayName,
+} from '../../src/lib/billing';
 
 function statusTone(status) {
   const s = String(status || '').toLowerCase();
@@ -605,76 +610,107 @@ export default function DashboardScreen() {
           </>
         ) : null}
 
-        {/* School Admin Setup Dashboard (no Homeroom Roll / no Fees ledger) */}
+        {/* School Admin Setup Dashboard (no Homeroom Roll / no Fees ledger / no Timetable) */}
         {isSchoolAdmin ? (
-          <>
-            <HeroCard colors={colors}>
-              <View style={styles.sectionHeaderRow}>
-                <View style={{ gap: 2 }}>
-                  <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
-                    SCHOOL ADMIN · LICENSE &amp; SETUP
-                  </Text>
-                  <Text style={styles.heroTitle}>
-                    {activeSchool?.billing?.planName ||
-                      activeSchool?.billing?.planTier ||
-                      activeSchool?.plan ||
-                      'Campus License'}
-                  </Text>
-                </View>
-                <Badge
-                  label={activeSchool?.status || activeSchool?.billing?.status || 'Active'}
-                  tone={statusTone(activeSchool?.status || 'Active')}
-                  colors={colors}
-                />
-              </View>
-              <View style={styles.kpiRow}>
-                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{schoolUsers.length}</Text>
-                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Accounts</Text>
-                </View>
-                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{students.length}</Text>
-                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Scholars</Text>
-                </View>
-                <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={styles.kpiVal}>{openCareCount}</Text>
-                  <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>Open Gate</Text>
-                </View>
-              </View>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <ActionButton
-                  label="Directory"
-                  icon="people-outline"
-                  variant="light"
-                  colors={colors}
-                  style={{ flex: 1 }}
-                  onPress={() => router.push('/(tabs)/students')}
-                />
-                {transportEnabled ? (
-                  <ActionButton
-                    label="Fleet GPS"
-                    icon="bus-outline"
-                    variant="light"
-                    colors={colors}
-                    style={{ flex: 1 }}
-                    onPress={() => router.push('/(tabs)/transport')}
-                  />
-                ) : (
-                  <ActionButton
-                    label="Gate & Care"
-                    icon="shield-checkmark-outline"
-                    variant="light"
-                    colors={colors}
-                    style={{ flex: 1 }}
-                    onPress={() => router.push('/(tabs)/more?tab=care')}
-                  />
-                )}
-              </View>
-            </HeroCard>
+          (() => {
+            const adminBilling = activeSchool?.billing || {
+              planType: 'subscription',
+              billingCycle: 'annual',
+              planTier: 'Growth',
+              amountINR: 96000,
+              status: 'Active',
+              seatLimit: 1500,
+            };
+            const adminBreakdown = computeBillingBreakdown(
+              adminBilling,
+              activeSchool?.moduleEntitlements || {}
+            );
+            const configuredCount = schoolUsers.filter((u) => u.hasPassword).length;
+            const totalFeeLine =
+              adminBreakdown.planType === 'one_time'
+                ? `${formatINR(adminBreakdown.oneTimeIncGstINR)} upfront${
+                    adminBreakdown.recurringMonthlyExGstINR > 0
+                      ? ` + ${formatINR(adminBreakdown.recurringMonthlyIncGstINR)}/mo`
+                      : ''
+                  }`
+                : `${formatINR(adminBreakdown.recurringMonthlyIncGstINR)}/mo${
+                    adminBreakdown.oneTimeExGstINR > 0
+                      ? ` + ${formatINR(adminBreakdown.oneTimeIncGstINR)} upfront`
+                      : ''
+                  }`;
+            return (
+              <>
+                <HeroCard colors={colors}>
+                  <View style={styles.sectionHeaderRow}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
+                        SCHOOL ADMIN · LICENSE &amp; SETUP
+                      </Text>
+                      <Text style={styles.heroTitle} numberOfLines={1}>
+                        {getPlanDisplayName(adminBilling)} ({getBillingCycleLabel(adminBilling)})
+                      </Text>
+                      <Text style={{ fontSize: 12.5, color: colors.onPrimaryContainer, fontWeight: '600' }}>
+                        Total {totalFeeLine}
+                        {adminBreakdown.licensedAddonCount > 0
+                          ? ` · incl. ${adminBreakdown.licensedAddonCount} add-on${
+                              adminBreakdown.licensedAddonCount > 1 ? 's' : ''
+                            }`
+                          : ''}
+                        {adminBreakdown.gstRate > 0 ? ` · incl. ${adminBreakdown.gstRate}% GST` : ''}
+                      </Text>
+                    </View>
+                    <Badge
+                      label={activeSchool?.status || adminBilling.status || 'Active'}
+                      tone={statusTone(activeSchool?.status || adminBilling.status || 'Active')}
+                      colors={colors}
+                    />
+                  </View>
+                  <View style={styles.kpiRow}>
+                    <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                      <Text style={styles.kpiVal}>
+                        {configuredCount}/{schoolUsers.length}
+                      </Text>
+                      <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
+                        Passwords Set
+                      </Text>
+                    </View>
+                    <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                      <Text style={styles.kpiVal}>{students.length}</Text>
+                      <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
+                        Scholars
+                      </Text>
+                    </View>
+                    <View style={[styles.kpiBox, { backgroundColor: colors.primaryContainer }]}>
+                      <Text style={styles.kpiVal}>{openCareCount}</Text>
+                      <Text style={[styles.kpiLbl, { color: colors.onPrimaryContainer }]}>
+                        Open Gate
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <ActionButton
+                      label="School Setup"
+                      icon="settings-outline"
+                      variant="light"
+                      colors={colors}
+                      style={{ flex: 1 }}
+                      onPress={() => router.push('/(tabs)/setup')}
+                    />
+                    <ActionButton
+                      label="Directory"
+                      icon="people-outline"
+                      variant="light"
+                      colors={colors}
+                      style={{ flex: 1 }}
+                      onPress={() => router.push('/(tabs)/students')}
+                    />
+                  </View>
+                </HeroCard>
 
-            {renderPendingLeavesCard()}
-            {renderTimetablePreview()}
-          </>
+                {renderPendingLeavesCard()}
+              </>
+            );
+          })()
         ) : null}
 
         {/* Finance View */}

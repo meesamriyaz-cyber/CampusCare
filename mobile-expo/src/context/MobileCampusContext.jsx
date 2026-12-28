@@ -870,6 +870,16 @@ export function MobileCampusProvider({ children }) {
           currentView,
         },
       }),
+    updateSettings: (payload) =>
+      runMutation(
+        () =>
+          apiRequest('/api/settings', {
+            method: 'PUT',
+            token: tokenRef.current,
+            body: payload,
+          }),
+        'School settings saved.'
+      ),
     payInvoiceOnline: async (invoiceId) => {
       const result = await startMobileRazorpayPayment(invoiceId, tokenRef.current);
       if (result?.snapshot) {

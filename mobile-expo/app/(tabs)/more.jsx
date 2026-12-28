@@ -72,14 +72,14 @@ export default function MoreScreen() {
   } = useMobileCampus();
 
   const sections = useMemo(() => {
-    const base = [
-      { key: 'messages', label: 'Messages' },
-      { key: 'care', label: 'Care & Gate' },
-      { key: 'leave', label: 'Leave' },
-    ];
+    const base = [{ key: 'messages', label: 'Messages' }];
+    if (role !== 'student') {
+      base.push({ key: 'care', label: 'Care & Gate' });
+    }
+    base.push({ key: 'leave', label: 'Leave' });
     if (aiChatEnabled) base.push({ key: 'help', label: 'Help Chat' });
     return base;
-  }, [aiChatEnabled]);
+  }, [aiChatEnabled, role]);
 
   const [activeTab, setActiveTab] = useState('messages');
   const [confirmLogout, setConfirmLogout] = useState(false);
