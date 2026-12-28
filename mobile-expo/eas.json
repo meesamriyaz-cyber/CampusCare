@@ -1,24 +1,11 @@
 {
   "cli": {
-<<<<<<< HEAD
-    "version": ">= 28.5.0",
-=======
     "version": ">= 12.0.0",
->>>>>>> d598bbc7d2ff616815decc40677f6251507c8ace
     "appVersionSource": "remote"
   },
   "build": {
     "development": {
       "developmentClient": true,
-<<<<<<< HEAD
-      "distribution": "internal"
-    },
-    "preview": {
-      "distribution": "internal"
-    },
-    "production": {
-      "autoIncrement": true
-=======
       "distribution": "internal",
       "android": {
         "buildType": "apk"
@@ -46,7 +33,6 @@
         "EXPO_PUBLIC_API_URL": "https://campuscare-o3ws.onrender.com",
         "npm_config_legacy_peer_deps": "true"
       }
->>>>>>> d598bbc7d2ff616815decc40677f6251507c8ace
     }
   },
   "submit": {
