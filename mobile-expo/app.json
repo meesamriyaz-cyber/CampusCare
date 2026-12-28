@@ -1,19 +1,19 @@
 {
   "expo": {
-    "name": "CampusCare Cloud",
+    "name": "SkoolDesk",
     "slug": "campuscare-school",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "campuscare",
-    "icon": "./assets/cutting-edge-logo.png",
+    "icon": "./assets/skooldesk-icon.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "android": {
       "package": "com.campuscare.school",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/cutting-edge-logo.png",
-        "backgroundColor": "#143C33"
+        "foregroundImage": "./assets/skooldesk-adaptive-icon.png",
+        "backgroundColor": "#143F35"
       },
       "permissions": [
         "INTERNET"
