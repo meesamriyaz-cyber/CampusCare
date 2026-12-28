@@ -29,7 +29,7 @@ export async function shareCsvFile(filename, headers, rows) {
 }
 
 export async function shareFeeReceiptPdf(invoice, school) {
-  const schoolName = escapeHtml(school?.name || 'CampusCare School');
+  const schoolName = escapeHtml(school?.name || 'SkoolDesk School');
   const schoolSub = escapeHtml(`${school?.board || 'CBSE'} · ${school?.district || ''}`);
   const isPending = String(invoice?.status || '') === 'Pending Verification';
   const suffix = String(invoice?.invoiceCode || invoice?.id || '')

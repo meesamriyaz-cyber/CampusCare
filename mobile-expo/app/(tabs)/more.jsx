@@ -813,7 +813,7 @@ export default function MoreScreen() {
 
       <ConfirmModal
         visible={confirmLogout}
-        title="Sign out of CampusCare Cloud?"
+        title="Sign out of SkoolDesk?"
         message="You will need to sign in again to access school records on this device."
         confirmLabel="Sign out"
         colors={colors}

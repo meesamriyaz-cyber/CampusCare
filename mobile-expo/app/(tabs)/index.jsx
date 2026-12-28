@@ -348,7 +348,7 @@ export default function DashboardScreen() {
           />
           <View style={{ flex: 1 }}>
             <Text style={[styles.schoolName, { color: colors.text }]} numberOfLines={1}>
-              {activeSchool?.shortName || activeSchool?.name || 'CampusCare'}
+              {activeSchool?.shortName || activeSchool?.name || 'SkoolDesk'}
             </Text>
             <Text style={[styles.schoolSub, { color: colors.textMuted }]} numberOfLines={1}>
               {activeSchool?.board || 'CBSE'} · {currentUser?.name || 'Account'}

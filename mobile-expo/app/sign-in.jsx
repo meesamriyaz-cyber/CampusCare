@@ -310,7 +310,7 @@ const styles = StyleSheet.create({
     width: 82,
     height: 82,
     borderRadius: 999,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#143F35',
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -320,7 +320,6 @@ const styles = StyleSheet.create({
   logoImage: {
     width: '100%',
     height: '100%',
-    transform: [{ scale: 1.24 }],
   },
   title: {
     fontSize: 27,
