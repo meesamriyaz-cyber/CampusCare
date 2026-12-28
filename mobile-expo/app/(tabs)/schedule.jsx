@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Redirect } from 'expo-router';
 import { useMobileCampus } from '../../src/context/MobileCampusContext';
 import { Badge, Card, EmptyState, HeroCard } from '../../src/components/UI';
 import { getCurrentTimetableDay, TIMETABLE_DAYS } from '../../src/lib/format';
@@ -20,9 +21,14 @@ function badgeTone(badge) {
 }
 
 export default function ScheduleScreen() {
-  const { colors, refreshing, refreshWorkspace, timetable } = useMobileCampus();
+  const { role, colors, refreshing, refreshWorkspace, timetable } = useMobileCampus();
+  const canView = role === 'admin' || role === 'faculty' || role === 'parent' || role === 'student';
   const todayDay = getCurrentTimetableDay();
   const [selectedDay, setSelectedDay] = useState(todayDay);
+
+  if (!canView) {
+    return <Redirect href="/(tabs)" />;
+  }
 
   const daySlots = Array.isArray(timetable?.[selectedDay]) ? timetable[selectedDay] : [];
   const isToday = selectedDay === todayDay;

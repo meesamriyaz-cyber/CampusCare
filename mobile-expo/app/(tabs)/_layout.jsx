@@ -13,15 +13,15 @@ export default function TabsLayout() {
   }
 
   const isStaffRollRole = role === 'admin' || role === 'faculty';
-  const showRollTab =
-    role === 'admin' || role === 'faculty' || role === 'school_admin' || role === 'finance';
+  const showSetupTab = role === 'school_admin';
+  const showRollTab = isStaffRollRole;
   const showFeesTab =
     role === 'admin' || role === 'finance' || role === 'parent' || role === 'student';
   const showGradesTab = role === 'faculty' || role === 'parent' || role === 'student';
   const showStudentsTab =
     role === 'admin' || role === 'school_admin' || role === 'finance';
   const showScheduleTab =
-    role === 'school_admin' || role === 'faculty' || role === 'parent' || role === 'student';
+    role === 'faculty' || role === 'parent' || role === 'student';
   const showTransportTab =
     transportEnabled &&
     (role === 'school_admin' ||
@@ -112,10 +112,20 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="setup"
+        options={{
+          href: showSetupTab ? undefined : null,
+          title: 'Setup',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'settings' : 'settings-outline'} size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="students"
         options={{
           href: showStudentsTab ? undefined : null,
-          title: 'Students',
+          title: role === 'school_admin' ? 'Directory' : 'Students',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? 'people' : 'people-outline'} size={size} color={color} />
           ),
