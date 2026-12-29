@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "CampusCare — School & Care OS",
+  "short_name": "CampusCare",
+  "description": "Offline-capable school operations, attendance roll, CBSE/JKBOSE gradebook, fee ledger, accounting, transport GPS, and parent portal.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#143C33",
+  "background_color": "#FBF9F5",
+  "icons": [
+    {
+      "src": "/cutting-edge-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

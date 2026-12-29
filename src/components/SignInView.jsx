@@ -57,6 +57,8 @@ export function SignInView() {
     loginWithCredentials,
     activateAccount,
     exitToPlatformRoot,
+    isOnline,
+    devicePendingCount,
   } = useCampus();
 
   const lockedSchoolSlug =
@@ -261,6 +263,23 @@ export function SignInView() {
           aria-label="Sign in form"
           className="md:col-span-7 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant md:border-0 rounded-xl md:rounded-none p-gutter-lg md:p-gutter-xl flex flex-col justify-center gap-gutter-lg"
         >
+          {!isOnline && (
+            <div
+              role="status"
+              className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800/70 dark:bg-amber-950/40 px-gutter-md py-gutter-sm text-amber-950 dark:text-amber-100 flex items-start gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5" aria-hidden="true">
+                cloud_off
+              </span>
+              <p className="font-body text-body-sm leading-snug">
+                You are currently offline. Cached school branding is loaded, and signing in requires
+                an internet connection.
+                {devicePendingCount > 0
+                  ? ` ${devicePendingCount} offline change${devicePendingCount === 1 ? ' is' : 's are'} safely saved on this device for when you reconnect.`
+                  : ''}
+              </p>
+            </div>
+          )}
           {!isSchoolMode ? (
             <form onSubmit={handleProviderSubmit} className="flex flex-col gap-gutter-md">
               {/* Mobile SaaS Provider Identity */}

@@ -9,6 +9,19 @@ import {
 import { formatShortDateLabel, formatTimeLabel, getTodayIsoDate } from '../utils/dates';
 import { resolveApiUrl, resolveWsUrl } from '../utils/api';
 import { PROVIDER_NAME, PROVIDER_PLATFORM_NAME } from '../data/providerConfig';
+import {
+  buildScopeKey,
+  enqueueOutboxMutation,
+  getAllOutboxItems,
+  getOfflineCache,
+  getOutboxItems,
+  isNetworkOfflineError,
+  probeBackendReachable,
+  removeOutboxMutation,
+  setOfflineCache,
+  updateOutboxMutation,
+} from '../utils/offlineStore';
+import { replayScopedOutbox } from '../utils/offlineSync';
 
 const CampusContext = createContext(null);
 const SCHOOL_SLUG_STORAGE_KEY = 'campuscare.schoolSlug';
@@ -95,13 +108,31 @@ export function CampusProvider({ children }) {
   const [onlineUserIds, setOnlineUserIds] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState('');
 
+  // Offline & automatic sync state
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  );
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
+  const [syncPausedReason, setSyncPausedReason] = useState('');
+  const [outboxItems, setOutboxItems] = useState([]);
+  const [devicePendingCount, setDevicePendingCount] = useState(0);
+
   // Bearer token held strictly in React memory (never written to browser storage)
   const tokenRef = useRef('');
   const wsRef = useRef(null);
   const activeConversationIdRef = useRef('');
+  const syncingRef = useRef(false);
+  const sessionRef = useRef(session);
+  const currentUserRef = useRef(currentUser);
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
   }, [activeConversationId]);
+  useEffect(() => {
+    sessionRef.current = session;
+    currentUserRef.current = currentUser;
+  }, [session, currentUser]);
 
   const showToast = useCallback((text) => {
     const id = Date.now();
@@ -119,6 +150,11 @@ export function CampusProvider({ children }) {
       root.classList.remove('dark');
     }
   }, [darkMode]);
+
+  const activeScopeKey =
+    session.realm === 'school' && currentUser?.id
+      ? buildScopeKey(session.schoolId, currentUser.id, currentUser.role || session.role)
+      : '';
 
   const apiRequest = useCallback(async (path, options = {}) => {
     const headers = {
@@ -139,13 +175,15 @@ export function CampusProvider({ children }) {
       } catch {
         targetOrigin = targetUrl;
       }
+      setIsOnline(false);
       const err = new Error(
-        `Cannot reach API server (${targetOrigin}). Check VITE_API_BASE_URL, Render backend status, and CORS settings.`
+        `You appear to be offline or cannot reach ${targetOrigin}.`
       );
       err.cause = networkErr;
       err.status = 0;
       throw err;
     }
+    setIsOnline(true);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(data.error || 'Request failed');
@@ -156,6 +194,17 @@ export function CampusProvider({ children }) {
     return data;
   }, []);
 
+  const refreshOutboxState = useCallback(async (scopeOverride) => {
+    const targetScope = scopeOverride !== undefined ? scopeOverride : activeScopeKey;
+    const all = await getAllOutboxItems();
+    setDevicePendingCount(all.filter((i) => i.status === 'pending').length);
+    if (targetScope) {
+      setOutboxItems(all.filter((i) => i.scopeKey === targetScope));
+    } else {
+      setOutboxItems([]);
+    }
+  }, [activeScopeKey]);
+
   // Clear all cached user/school data whenever signing out or switching accounts
   const clearAuthenticatedCaches = useCallback(() => {
     queryClient.removeQueries({ queryKey: ['workspace'] });
@@ -164,42 +213,86 @@ export function CampusProvider({ children }) {
     setOnlineUserIds([]);
     setWsConnected(false);
     setActiveConversationId('');
+    setSyncPausedReason('');
   }, [queryClient]);
 
-  // Public schools directory (branding & route resolution only)
+  // Public schools directory (branding & route resolution only) with offline cache fallback
   const schoolsQuery = useQuery({
     queryKey: ['schools'],
     queryFn: async () => {
-      const res = await apiRequest('/api/schools');
-      return res.schools || [];
+      try {
+        const res = await apiRequest('/api/schools');
+        const list = res.schools || [];
+        await setOfflineCache('schools', list);
+        return list;
+      } catch (err) {
+        if (isNetworkOfflineError(err)) {
+          const cached = await getOfflineCache('schools');
+          if (Array.isArray(cached) && cached.length > 0) return cached;
+        }
+        throw err;
+      }
     },
+    retry: (failureCount, err) => !isNetworkOfflineError(err) && failureCount < 1,
     staleTime: 60 * 1000,
   });
 
-  // Public auth status for current school / platform
+  // Public auth status for current school / platform with offline cache fallback
+  const authStatusSlug =
+    session.schoolId === 'platform' ? 'chinar-valley-rajbagh' : session.schoolId;
   const authStatusQuery = useQuery({
     queryKey: ['authStatus', session.schoolId],
-    queryFn: () =>
-      apiRequest(
-        `/api/auth/status?schoolId=${encodeURIComponent(
-          session.schoolId === 'platform' ? 'chinar-valley-rajbagh' : session.schoolId
-        )}`
-      ),
+    queryFn: async () => {
+      try {
+        const status = await apiRequest(
+          `/api/auth/status?schoolId=${encodeURIComponent(authStatusSlug)}`
+        );
+        await setOfflineCache(`authStatus:${authStatusSlug}`, status);
+        return status;
+      } catch (err) {
+        if (isNetworkOfflineError(err)) {
+          const cached = await getOfflineCache(`authStatus:${authStatusSlug}`);
+          if (cached) return cached;
+        }
+        throw err;
+      }
+    },
+    retry: (failureCount, err) => !isNetworkOfflineError(err) && failureCount < 1,
     staleTime: 30 * 1000,
   });
 
   const openSchoolSignInFromRoute = useCallback(
     async (targetSlug, schoolsList) => {
-      const status = await queryClient.fetchQuery({
-        queryKey: ['authStatus', targetSlug],
-        queryFn: () => apiRequest(`/api/auth/status?schoolId=${encodeURIComponent(targetSlug)}`),
-        staleTime: 0,
-      });
+      let status = null;
+      try {
+        status = await queryClient.fetchQuery({
+          queryKey: ['authStatus', targetSlug],
+          queryFn: async () => {
+            const res = await apiRequest(`/api/auth/status?schoolId=${encodeURIComponent(targetSlug)}`);
+            await setOfflineCache(`authStatus:${targetSlug}`, res);
+            return res;
+          },
+          staleTime: 0,
+        });
+      } catch (err) {
+        if (isNetworkOfflineError(err)) {
+          status = await getOfflineCache(`authStatus:${targetSlug}`);
+        } else {
+          throw err;
+        }
+      }
       if (status?.schools) {
         queryClient.setQueryData(['schools'], status.schools);
+        await setOfflineCache('schools', status.schools);
       }
-      const validSchools = status?.schools || schoolsList || [];
-      if (!validSchools.some((s) => s.id === targetSlug)) {
+      const cachedSchools = (await getOfflineCache('schools')) || [];
+      const validSchools = status?.schools || schoolsList || cachedSchools;
+      const slugMatches =
+        validSchools.some((s) => s.id === targetSlug) ||
+        (typeof navigator !== 'undefined' &&
+          navigator.onLine === false &&
+          readStoredSchoolSlug() === targetSlug);
+      if (!slugMatches) {
         return false;
       }
 
@@ -227,17 +320,44 @@ export function CampusProvider({ children }) {
 
   const openRootPlatform = useCallback(
     async (statusOverride = null, targetUrl = '/') => {
-      const status =
-        statusOverride ||
-        (await queryClient.fetchQuery({
-          queryKey: ['authStatus', 'chinar-valley-rajbagh'],
-          queryFn: () => apiRequest('/api/auth/status?schoolId=chinar-valley-rajbagh'),
-          staleTime: 0,
-        }));
+      let status = statusOverride;
+      if (!status) {
+        try {
+          status = await queryClient.fetchQuery({
+            queryKey: ['authStatus', 'chinar-valley-rajbagh'],
+            queryFn: async () => {
+              const res = await apiRequest('/api/auth/status?schoolId=chinar-valley-rajbagh');
+              await setOfflineCache('authStatus:chinar-valley-rajbagh', res);
+              return res;
+            },
+            staleTime: 0,
+          });
+        } catch (err) {
+          if (isNetworkOfflineError(err)) {
+            status = await getOfflineCache('authStatus:chinar-valley-rajbagh');
+          } else {
+            throw err;
+          }
+        }
+      }
 
       syncBrowserUrl(targetUrl, true);
       clearAuthenticatedCaches();
       setSelectedStudentId('');
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        tokenRef.current = '';
+        setCurrentUser(null);
+        setSession({
+          schoolId: 'platform',
+          role: 'saas_admin',
+          realm: 'provider',
+          authenticated: false,
+          ready: true,
+        });
+        setView('signin');
+        return;
+      }
 
       if (status?.platformProtected) {
         tokenRef.current = '';
@@ -292,14 +412,29 @@ export function CampusProvider({ children }) {
     let cancelled = false;
     async function bootstrapSession() {
       try {
-        const schoolsList = await queryClient.fetchQuery({
-          queryKey: ['schools'],
-          queryFn: async () => {
-            const res = await apiRequest('/api/schools');
-            return res.schools || [];
-          },
-          staleTime: 0,
-        });
+        await refreshOutboxState('');
+        let schoolsList = [];
+        try {
+          schoolsList = await queryClient.fetchQuery({
+            queryKey: ['schools'],
+            queryFn: async () => {
+              const res = await apiRequest('/api/schools');
+              const list = res.schools || [];
+              await setOfflineCache('schools', list);
+              return list;
+            },
+            staleTime: 0,
+          });
+        } catch (err) {
+          if (isNetworkOfflineError(err)) {
+            schoolsList = (await getOfflineCache('schools')) || [];
+            if (schoolsList.length > 0) {
+              queryClient.setQueryData(['schools'], schoolsList);
+            }
+          } else {
+            throw err;
+          }
+        }
         if (cancelled) return;
 
         const route = getUrlRouteInfo();
@@ -316,11 +451,35 @@ export function CampusProvider({ children }) {
           if (cancelled) return;
           if (opened) return;
 
-          writeStoredSchoolSlug('');
-          setStoredSchoolSlug('');
-          if (route.type === 'school') {
-            showToast(`School "${candidateSlug}" was not found. Opened CampusCare Cloud.`);
+          if (navigator.onLine !== false) {
+            writeStoredSchoolSlug('');
+            setStoredSchoolSlug('');
+            if (route.type === 'school') {
+              showToast(`School "${candidateSlug}" was not found. Opened CampusCare Cloud.`);
+            }
+          } else {
+            setSession({
+              schoolId: candidateSlug,
+              role: '',
+              realm: 'school',
+              authenticated: false,
+              ready: true,
+            });
+            setView('signin');
+            return;
           }
+        }
+
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setSession({
+            schoolId: savedSlug || 'platform',
+            role: savedSlug ? '' : 'saas_admin',
+            realm: savedSlug ? 'school' : 'provider',
+            authenticated: false,
+            ready: true,
+          });
+          setView('signin');
+          return;
         }
 
         await openRootPlatform(null, '/');
@@ -332,7 +491,7 @@ export function CampusProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [apiRequest, openRootPlatform, openSchoolSignInFromRoute, queryClient, showToast]);
+  }, [apiRequest, openRootPlatform, openSchoolSignInFromRoute, queryClient, refreshOutboxState, showToast]);
 
   // Handle browser Back/Forward navigation between / and /:schoolSlug
   useEffect(() => {
@@ -361,12 +520,26 @@ export function CampusProvider({ children }) {
     return () => window.removeEventListener('popstate', onPopState);
   }, [openRootPlatform, openSchoolSignInFromRoute, queryClient]);
 
-  // TanStack Query: Strictly isolated per (schoolId, userId) workspace cache
+  // TanStack Query: Strictly isolated per (schoolId, userId) workspace cache with IndexedDB read-through
   const activeWorkspaceKey = ['workspace', session.schoolId, currentUser?.id || 'anon'];
 
   const workspaceQuery = useQuery({
     queryKey: activeWorkspaceKey,
-    queryFn: () => apiRequest('/api/workspace'),
+    queryFn: async () => {
+      const cacheKey = activeScopeKey ? `workspace:${activeScopeKey}` : '';
+      try {
+        const data = await apiRequest('/api/workspace');
+        if (cacheKey) await setOfflineCache(cacheKey, data);
+        setLastSyncedAt(new Date().toISOString());
+        return data;
+      } catch (err) {
+        if (isNetworkOfflineError(err) && cacheKey) {
+          const cached = await getOfflineCache(cacheKey);
+          if (cached) return cached;
+        }
+        throw err;
+      }
+    },
     enabled:
       session.ready &&
       session.authenticated &&
@@ -374,23 +547,37 @@ export function CampusProvider({ children }) {
       Boolean(currentUser?.id) &&
       Boolean(tokenRef.current),
     placeholderData: keepPreviousData,
+    retry: (failureCount, err) => !isNetworkOfflineError(err) && failureCount < 1,
     staleTime: 30 * 1000,
   });
 
-  // TanStack Query: Isolated SaaS Provider portfolio overview cache
+  // TanStack Query: Isolated SaaS Provider portfolio overview cache with offline fallback
   const platformQuery = useQuery({
     queryKey: ['platformOverview'],
-    queryFn: () => apiRequest('/api/platform/overview'),
+    queryFn: async () => {
+      try {
+        const data = await apiRequest('/api/platform/overview');
+        await setOfflineCache('platformOverview', data);
+        return data;
+      } catch (err) {
+        if (isNetworkOfflineError(err)) {
+          const cached = await getOfflineCache('platformOverview');
+          if (cached) return cached;
+        }
+        throw err;
+      }
+    },
     enabled:
       session.ready &&
       session.authenticated &&
       session.realm === 'provider' &&
       session.role === 'saas_admin' &&
       Boolean(tokenRef.current),
+    retry: (failureCount, err) => !isNetworkOfflineError(err) && failureCount < 1,
     staleTime: 20 * 1000,
   });
 
-  // TanStack Query: Isolated school-tenant messaging caches
+  // TanStack Query: Isolated school-tenant messaging caches with IndexedDB fallback
   const messagesEnabled =
     session.ready &&
     session.authenticated &&
@@ -403,15 +590,43 @@ export function CampusProvider({ children }) {
 
   const conversationsQuery = useQuery({
     queryKey: conversationsKey,
-    queryFn: () => apiRequest('/api/messages/conversations'),
+    queryFn: async () => {
+      const cacheKey = activeScopeKey ? `conversations:${activeScopeKey}` : '';
+      try {
+        const data = await apiRequest('/api/messages/conversations');
+        if (cacheKey) await setOfflineCache(cacheKey, data);
+        return data;
+      } catch (err) {
+        if (isNetworkOfflineError(err) && cacheKey) {
+          const cached = await getOfflineCache(cacheKey);
+          if (cached) return cached;
+        }
+        throw err;
+      }
+    },
     enabled: messagesEnabled,
+    retry: (failureCount, err) => !isNetworkOfflineError(err) && failureCount < 1,
     staleTime: 15 * 1000,
   });
 
   const contactsQuery = useQuery({
     queryKey: contactsKey,
-    queryFn: () => apiRequest('/api/messages/contacts'),
+    queryFn: async () => {
+      const cacheKey = activeScopeKey ? `contacts:${activeScopeKey}` : '';
+      try {
+        const data = await apiRequest('/api/messages/contacts');
+        if (cacheKey) await setOfflineCache(cacheKey, data);
+        return data;
+      } catch (err) {
+        if (isNetworkOfflineError(err) && cacheKey) {
+          const cached = await getOfflineCache(cacheKey);
+          if (cached) return cached;
+        }
+        throw err;
+      }
+    },
     enabled: messagesEnabled,
+    retry: (failureCount, err) => !isNetworkOfflineError(err) && failureCount < 1,
     staleTime: 30 * 1000,
   });
 
@@ -633,27 +848,272 @@ export function CampusProvider({ children }) {
   const syncSnapshotCaches = useCallback(
     (nextSnapshot) => {
       if (!nextSnapshot || typeof nextSnapshot !== 'object') return;
-      const targetSchoolId = nextSnapshot.school?.id || session.schoolId;
-      const targetUserId = nextSnapshot.currentUser?.id || currentUser?.id || 'anon';
+      const targetSchoolId = nextSnapshot.school?.id || sessionRef.current.schoolId;
+      const targetUserId = nextSnapshot.currentUser?.id || currentUserRef.current?.id || 'anon';
+      const targetRole =
+        nextSnapshot.currentUser?.role || currentUserRef.current?.role || sessionRef.current.role;
       queryClient.setQueryData(['workspace', targetSchoolId, targetUserId], nextSnapshot);
-      if (nextSnapshot.schools && session.role === 'school_admin') {
+      if (targetUserId !== 'anon' && targetSchoolId && targetSchoolId !== 'platform') {
+        const targetScope = buildScopeKey(targetSchoolId, targetUserId, targetRole);
+        setOfflineCache(`workspace:${targetScope}`, nextSnapshot);
+      }
+      if (nextSnapshot.schools && sessionRef.current.role === 'school_admin') {
         queryClient.setQueryData(['schools'], nextSnapshot.schools);
+        setOfflineCache('schools', nextSnapshot.schools);
       }
     },
-    [currentUser?.id, queryClient, session.role, session.schoolId]
+    [queryClient]
+  );
+
+  // Automatic FIFO replay of queued offline mutations for the active user/school ONLY
+  const syncPendingMutations = useCallback(
+    async ({ skipProbe = false, manual = false } = {}) => {
+      const sess = sessionRef.current;
+      const user = currentUserRef.current;
+      if (
+        syncingRef.current ||
+        sess.realm !== 'school' ||
+        !sess.authenticated ||
+        !user?.id ||
+        !tokenRef.current
+      ) {
+        return { syncedCount: 0, failedCount: 0, stoppedOffline: false, authExpired: false };
+      }
+
+      const scopeKey = buildScopeKey(sess.schoolId, user.id, user.role || sess.role);
+      const currentScoped = await getOutboxItems(scopeKey);
+      const pendingBefore = currentScoped.filter((item) => item.status === 'pending').length;
+
+      if (pendingBefore === 0 && !manual) {
+        await refreshOutboxState(scopeKey);
+        return { syncedCount: 0, failedCount: 0, stoppedOffline: false, authExpired: false };
+      }
+
+      if (!skipProbe) {
+        const reachable = await probeBackendReachable(resolveApiUrl('/api/health'));
+        if (!reachable) {
+          setIsOnline(false);
+          if (manual) {
+            showToast('Still offline. Queued changes remain safely saved on this device.');
+          }
+          return { syncedCount: 0, failedCount: 0, stoppedOffline: true, authExpired: false };
+        }
+        setIsOnline(true);
+      }
+
+      if (pendingBefore === 0) {
+        await queryClient.invalidateQueries({ queryKey: ['workspace', sess.schoolId, user.id] });
+        setLastSyncedAt(new Date().toISOString());
+        if (manual) showToast('Everything is already up to date.');
+        return { syncedCount: 0, failedCount: 0, stoppedOffline: false, authExpired: false };
+      }
+
+      syncingRef.current = true;
+      setIsSyncing(true);
+      setSyncPausedReason('');
+      try {
+        const result = await replayScopedOutbox({
+          scopeKey,
+          executeRequest: apiRequest,
+          onSnapshot: (snap) => syncSnapshotCaches(snap),
+          onOfflineDetected: () => setIsOnline(false),
+          onAuthExpired: () => {
+            setSyncPausedReason('session-expired');
+            showToast('Session expired — sign in again to sync queued changes.');
+          },
+          onProgress: (remaining) => {
+            setOutboxItems(remaining);
+          },
+        });
+
+        await refreshOutboxState(scopeKey);
+
+        if (result.syncedCount > 0) {
+          setLastSyncedAt(new Date().toISOString());
+          setSyncVersion((v) => v + 1);
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['workspace', sess.schoolId, user.id] }),
+            queryClient.invalidateQueries({ queryKey: ['messages', sess.schoolId, user.id] }),
+            queryClient.invalidateQueries({ queryKey: ['transport', sess.schoolId] }),
+          ]);
+          const suffix =
+            result.failedCount > 0
+              ? ` ${result.failedCount} change(s) need review.`
+              : '';
+          showToast(
+            `Synced ${result.syncedCount} offline change${result.syncedCount === 1 ? '' : 's'}.${suffix}`
+          );
+        } else if (result.failedCount > 0) {
+          showToast(
+            `${result.failedCount} queued change${result.failedCount === 1 ? '' : 's'} need attention.`
+          );
+        } else if (result.stoppedOffline && manual) {
+          showToast('Connection lost mid-sync. Remaining changes will retry automatically.');
+        }
+
+        return result;
+      } finally {
+        syncingRef.current = false;
+        setIsSyncing(false);
+      }
+    },
+    [apiRequest, queryClient, refreshOutboxState, showToast, syncSnapshotCaches]
+  );
+
+  // Load scoped outbox when account/school changes and auto-sync when online
+  useEffect(() => {
+    refreshOutboxState(activeScopeKey);
+    if (!activeScopeKey || !session.authenticated || !tokenRef.current) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      getOutboxItems(activeScopeKey).then((items) => {
+        if (items.some((i) => i.status === 'pending')) {
+          syncPendingMutations({ skipProbe: false, manual: false });
+        }
+      });
+    }
+  }, [activeScopeKey, refreshOutboxState, session.authenticated, syncPendingMutations]);
+
+  // Listen for browser online/offline transitions & tab visibility recovery
+  useEffect(() => {
+    const handleOnline = async () => {
+      const reachable = await probeBackendReachable(resolveApiUrl('/api/health'));
+      setIsOnline(reachable);
+      if (reachable) {
+        const result = await syncPendingMutations({ skipProbe: true, manual: false });
+        const sess = sessionRef.current;
+        const user = currentUserRef.current;
+        if (
+          result.syncedCount === 0 &&
+          sess.realm === 'school' &&
+          sess.authenticated &&
+          user?.id
+        ) {
+          queryClient.invalidateQueries({ queryKey: ['workspace', sess.schoolId, user.id] });
+          queryClient.invalidateQueries({ queryKey: ['messages', sess.schoolId, user.id] });
+        }
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      syncPendingMutations({ skipProbe: false, manual: false });
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [queryClient, syncPendingMutations]);
+
+  const pendingCount = outboxItems.filter((item) => item.status === 'pending').length;
+  const failedMutations = outboxItems.filter((item) => item.status === 'failed');
+
+  // Lightweight background retry strictly while queued items exist
+  useEffect(() => {
+    if (!activeScopeKey || !session.authenticated || pendingCount === 0) return undefined;
+    const timer = window.setInterval(() => {
+      syncPendingMutations({ skipProbe: false, manual: false });
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [activeScopeKey, pendingCount, session.authenticated, syncPendingMutations]);
+
+  const retryFailedMutation = useCallback(
+    async (id) => {
+      await updateOutboxMutation(id, { status: 'pending', lastError: '' });
+      await refreshOutboxState(activeScopeKey);
+      await syncPendingMutations({ skipProbe: false, manual: true });
+    },
+    [activeScopeKey, refreshOutboxState, syncPendingMutations]
+  );
+
+  const retryAllFailedMutations = useCallback(async () => {
+    const failed = (await getOutboxItems(activeScopeKey)).filter((i) => i.status === 'failed');
+    if (failed.length === 0) return;
+    await Promise.all(
+      failed.map((item) => updateOutboxMutation(item.id, { status: 'pending', lastError: '' }))
+    );
+    await refreshOutboxState(activeScopeKey);
+    await syncPendingMutations({ skipProbe: false, manual: true });
+  }, [activeScopeKey, refreshOutboxState, syncPendingMutations]);
+
+  const queueOfflineMutation = useCallback(
+    async ({ method = 'POST', path, body, label, category = 'Workspace', dedupeKey = '' }) => {
+      const sess = sessionRef.current;
+      const user = currentUserRef.current;
+      const scope =
+        sess.realm === 'school' && user?.id
+          ? buildScopeKey(sess.schoolId, user.id, user.role || sess.role)
+          : '';
+      if (!scope || !path) {
+        throw new Error('Sign in to queue offline updates.');
+      }
+      const item = await enqueueOutboxMutation({
+        scopeKey: scope,
+        schoolId: sess.schoolId,
+        userId: user.id,
+        role: user.role || sess.role,
+        method,
+        path,
+        body,
+        label: label || 'Queued update',
+        category,
+        dedupeKey,
+      });
+      await refreshOutboxState(scope);
+      return item;
+    },
+    [refreshOutboxState]
+  );
+
+  const discardQueuedMutation = useCallback(
+    async (id) => {
+      await removeOutboxMutation(id);
+      await refreshOutboxState(activeScopeKey);
+      if (sessionRef.current.authenticated && navigator.onLine !== false) {
+        queryClient.invalidateQueries({ queryKey: activeWorkspaceKey });
+      }
+      showToast('Queued change discarded.');
+    },
+    [activeScopeKey, activeWorkspaceKey, queryClient, refreshOutboxState, showToast]
   );
 
   const refreshWorkspace = useCallback(async () => {
     if (session.realm === 'provider') {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        showToast('You are offline. Reconnect to refresh provider portfolio.');
+        return;
+      }
       await queryClient.invalidateQueries({ queryKey: ['platformOverview'] });
       showToast('SaaS Provider portfolio synchronized with server.');
       return;
     }
+    if (pendingCount > 0) {
+      await syncPendingMutations({ skipProbe: false, manual: true });
+      return;
+    }
+    const reachable = await probeBackendReachable(resolveApiUrl('/api/health'));
+    setIsOnline(reachable);
+    if (!reachable) {
+      showToast('Offline mode — showing latest cached school data.');
+      return;
+    }
     await queryClient.invalidateQueries({ queryKey: activeWorkspaceKey });
+    setLastSyncedAt(new Date().toISOString());
     showToast('Your workspace cache has been refreshed.');
-  }, [activeWorkspaceKey, queryClient, session.realm, showToast]);
+  }, [activeWorkspaceKey, pendingCount, queryClient, session.realm, showToast, syncPendingMutations]);
 
   const refreshPlatform = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      showToast('You are offline. Reconnect to refresh customer schools.');
+      return;
+    }
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['platformOverview'] }),
       queryClient.invalidateQueries({ queryKey: ['schools'] }),
@@ -730,11 +1190,16 @@ export function CampusProvider({ children }) {
       ready: true,
     });
     setView('overview');
-    await queryClient.fetchQuery({
+    const initialSnap = await queryClient.fetchQuery({
       queryKey: ['workspace', res.schoolId, res.user.id],
       queryFn: () => apiRequest('/api/workspace'),
       staleTime: 0,
     });
+    const loginScopeKey = buildScopeKey(res.schoolId, res.user.id, res.user.role);
+    if (initialSnap) {
+      await setOfflineCache(`workspace:${loginScopeKey}`, initialSnap);
+      setLastSyncedAt(new Date().toISOString());
+    }
     return res;
   };
 
@@ -755,6 +1220,7 @@ export function CampusProvider({ children }) {
   };
 
   const logout = useCallback(() => {
+    const savedPending = pendingCount;
     tokenRef.current = '';
     clearAuthenticatedCaches();
     setCurrentUser(null);
@@ -766,8 +1232,13 @@ export function CampusProvider({ children }) {
       ready: true,
     }));
     setView('signin');
-    showToast('Signed out cleanly. Your session token has been cleared.');
-  }, [clearAuthenticatedCaches, showToast]);
+    refreshOutboxState('');
+    showToast(
+      savedPending > 0
+        ? `Signed out. ${savedPending} offline change${savedPending === 1 ? '' : 's'} remain saved on this device for your next sign-in.`
+        : 'Signed out cleanly. Your session token has been cleared.'
+    );
+  }, [clearAuthenticatedCaches, pendingCount, refreshOutboxState, showToast]);
 
   // SaaS Provider Mutations (/api/platform/*)
   const onboardCustomerSchoolMutation = useMutation({
@@ -865,10 +1336,73 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to remove user account.'),
   });
 
-  // Optimistic / cache-synchronized TanStack Query workspace mutations
-  const createWorkspaceMutation = (mutationFn, updaterFn, toastMsg) =>
+  // Helper to persist optimistic roll updates for non-today dates in offline cache
+  const patchCachedAttendanceDate = useCallback(
+    async (dateStr, patcher) => {
+      if (!activeScopeKey || !dateStr) return;
+      const cacheKey = `attendance:${activeScopeKey}:${dateStr}`;
+      const existing = await getOfflineCache(cacheKey);
+      if (existing && typeof existing === 'object') {
+        await setOfflineCache(cacheKey, patcher(existing));
+      }
+    },
+    [activeScopeKey]
+  );
+
+  // Guard helper for actions that fundamentally require a live server response
+  const requireOnlineGuard = (label = 'This action') => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error(`${label} requires an internet connection.`);
+    }
+  };
+
+  // Offline-first optimistic workspace mutation factory
+  const createWorkspaceMutation = (mutationFn, updaterFn, toastMsg, offlineConfig = null) =>
     useMutation({
-      mutationFn,
+      mutationFn: async (vars) => {
+        const meta = typeof offlineConfig === 'function' ? offlineConfig(vars) : offlineConfig;
+        const canQueue = Boolean(meta?.path && activeScopeKey);
+
+        const queueOffline = async () => {
+          const item = await enqueueOutboxMutation({
+            scopeKey: activeScopeKey,
+            schoolId: sessionRef.current.schoolId,
+            userId: currentUserRef.current?.id || '',
+            role: currentUserRef.current?.role || sessionRef.current.role,
+            method: meta.method || 'POST',
+            path: meta.path,
+            body: meta.body,
+            label: meta.label || 'School update',
+            category: meta.category || 'Workspace',
+            dedupeKey: meta.dedupeKey || '',
+          });
+          await refreshOutboxState(activeScopeKey);
+          const latestCached = queryClient.getQueryData(activeWorkspaceKey);
+          if (latestCached) {
+            await setOfflineCache(`workspace:${activeScopeKey}`, latestCached);
+          }
+          if (typeof meta.onQueuedOffline === 'function') {
+            await meta.onQueuedOffline(vars);
+          }
+          return { __queuedOffline: true, item };
+        };
+
+        if (canQueue && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setIsOnline(false);
+          return queueOffline();
+        }
+
+        try {
+          const data = await mutationFn(vars);
+          return { __queuedOffline: false, data };
+        } catch (err) {
+          if (canQueue && isNetworkOfflineError(err)) {
+            setIsOnline(false);
+            return queueOffline();
+          }
+          throw err;
+        }
+      },
       onMutate: async (vars) => {
         if (!updaterFn) return undefined;
         await queryClient.cancelQueries({ queryKey: activeWorkspaceKey });
@@ -884,10 +1418,20 @@ export function CampusProvider({ children }) {
         }
         showToast(err.message || 'Action failed.');
       },
-      onSuccess: (nextSnap) => {
-        syncSnapshotCaches(nextSnap);
+      onSuccess: (result, vars) => {
+        if (result?.__queuedOffline) {
+          const label = result.item?.label || 'Change';
+          showToast(`${label} saved offline — will sync when connected.`);
+          return;
+        }
+        const nextSnap = result?.data;
+        if (nextSnap?.snapshot) {
+          syncSnapshotCaches(nextSnap.snapshot);
+        } else {
+          syncSnapshotCaches(nextSnap);
+        }
         if (toastMsg) {
-          showToast(typeof toastMsg === 'function' ? toastMsg(nextSnap) : toastMsg);
+          showToast(typeof toastMsg === 'function' ? toastMsg(nextSnap, vars) : toastMsg);
         }
       },
     });
@@ -900,7 +1444,14 @@ export function CampusProvider({ children }) {
         item.id === id ? { ...item, nudged: true } : item
       ),
     }),
-    'WhatsApp & app reminder sent to class teacher.'
+    'WhatsApp & app reminder sent to class teacher.',
+    (id) => ({
+      method: 'POST',
+      path: `/api/triage/${encodeURIComponent(id)}/nudge`,
+      label: 'Homeroom reminder',
+      category: 'Attendance',
+      dedupeKey: `triage:nudge:${id}`,
+    })
   );
 
   const verifyAllMutation = createWorkspaceMutation(
@@ -909,12 +1460,21 @@ export function CampusProvider({ children }) {
       ...prev,
       triageItems: prev.triageItems.map((item) => ({ ...item, nudged: true })),
     }),
-    `All open class rolls verified for ${snapshot?.school?.shortName || 'school'}.`
+    `All open class rolls verified for ${snapshot?.school?.shortName || 'school'}.`,
+    () => ({
+      method: 'POST',
+      path: '/api/triage/verify-all',
+      label: 'Verify all open rolls',
+      category: 'Attendance',
+      dedupeKey: 'triage:verify-all',
+    })
   );
 
   const enrollStudentMutation = useMutation({
-    mutationFn: (input) =>
-      apiRequest('/api/students', { method: 'POST', body: JSON.stringify(input) }),
+    mutationFn: (input) => {
+      requireOnlineGuard('Admitting a new student');
+      return apiRequest('/api/students', { method: 'POST', body: JSON.stringify(input) });
+    },
     onSuccess: (result) => {
       syncSnapshotCaches(result.snapshot);
       if (result.student?.id) {
@@ -927,24 +1487,36 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to admit student.'),
   });
 
-  const updateStudentMutation = useMutation({
-    mutationFn: ({ studentId, ...payload }) =>
+  const updateStudentMutation = createWorkspaceMutation(
+    ({ studentId, ...payload }) =>
       apiRequest(`/api/students/${encodeURIComponent(studentId)}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
-    onSuccess: (result) => {
-      syncSnapshotCaches(result.snapshot);
-      showToast(`${result.student?.name || 'Student'} record updated and synced.`);
-    },
-    onError: (err) => showToast(err.message || 'Unable to update student record.'),
-  });
+    (prev, { studentId, ...payload }) => ({
+      ...prev,
+      students: (prev.students || []).map((s) =>
+        s.id === studentId ? { ...s, ...payload } : s
+      ),
+    }),
+    (result) => `${result?.student?.name || 'Student'} record updated and synced.`,
+    ({ studentId, ...payload }) => ({
+      method: 'PATCH',
+      path: `/api/students/${encodeURIComponent(studentId)}`,
+      body: payload,
+      label: `Update student ${studentId}`,
+      category: 'Students',
+      dedupeKey: `student:update:${studentId}`,
+    })
+  );
 
   const deleteStudentMutation = useMutation({
-    mutationFn: (studentId) =>
-      apiRequest(`/api/students/${encodeURIComponent(studentId)}`, {
+    mutationFn: (studentId) => {
+      requireOnlineGuard('Withdrawing a student');
+      return apiRequest(`/api/students/${encodeURIComponent(studentId)}`, {
         method: 'DELETE',
-      }),
+      });
+    },
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
       setSelectedStudentId(nextSnap?.students?.[0]?.id || '');
@@ -965,13 +1537,33 @@ export function CampusProvider({ children }) {
         s.id === studentId ? { ...s, advisorNotes: [note, ...s.advisorNotes] } : s
       ),
     }),
-    'Advisor note saved to student care record.'
+    'Advisor note saved to student care record.',
+    ({ studentId, note }) => ({
+      method: 'POST',
+      path: `/api/students/${encodeURIComponent(studentId)}/notes`,
+      body: { note },
+      label: `Advisor note (${studentId})`,
+      category: 'Students',
+    })
   );
 
   const fetchAttendanceByDate = useCallback(
-    (dateStr) =>
-      apiRequest(`/api/attendance?date=${encodeURIComponent(dateStr || getTodayIsoDate())}`),
-    [apiRequest]
+    async (dateStr) => {
+      const targetDate = dateStr || getTodayIsoDate();
+      const cacheKey = activeScopeKey ? `attendance:${activeScopeKey}:${targetDate}` : '';
+      try {
+        const res = await apiRequest(`/api/attendance?date=${encodeURIComponent(targetDate)}`);
+        if (cacheKey) await setOfflineCache(cacheKey, res);
+        return res;
+      } catch (err) {
+        if (isNetworkOfflineError(err) && cacheKey) {
+          const cached = await getOfflineCache(cacheKey);
+          if (cached) return cached;
+        }
+        throw err;
+      }
+    },
+    [activeScopeKey, apiRequest]
   );
 
   const rollStatusMutation = createWorkspaceMutation(
@@ -987,7 +1579,27 @@ export function CampusProvider({ children }) {
         ...prev,
         rollStudents: prev.rollStudents.map((s) => (s.id === id ? { ...s, status } : s)),
       };
-    }
+    },
+    null,
+    ({ id, status, date, section }) => ({
+      method: 'PATCH',
+      path: `/api/roll/${encodeURIComponent(id)}`,
+      body: { status, date, section },
+      label: `Mark ${id} ${status}`,
+      category: 'Attendance',
+      dedupeKey: `roll:${id}:${date || 'today'}`,
+      onQueuedOffline: async () => {
+        if (date) {
+          await patchCachedAttendanceDate(date, (prev) => ({
+            ...prev,
+            students: (prev.students || []).map((s) => (s.id === id ? { ...s, status } : s)),
+            rollStudents: (prev.rollStudents || []).map((s) =>
+              s.id === id ? { ...s, status } : s
+            ),
+          }));
+        }
+      },
+    })
   );
 
   const markAllPresentMutation = createWorkspaceMutation(
@@ -1011,7 +1623,32 @@ export function CampusProvider({ children }) {
         ),
       };
     },
-    'Students marked present.'
+    'Students marked present.',
+    (vars) => {
+      const section = typeof vars === 'string' ? vars : vars?.section;
+      const date = typeof vars === 'object' ? vars?.date : undefined;
+      return {
+        method: 'POST',
+        path: '/api/roll/mark-all-present',
+        body: { section: section || undefined, date: date || undefined },
+        label: `Mark all present (${section || 'all'})`,
+        category: 'Attendance',
+        dedupeKey: `roll:mark-all:${section || 'all'}:${date || 'today'}`,
+        onQueuedOffline: async () => {
+          if (date) {
+            await patchCachedAttendanceDate(date, (prev) => ({
+              ...prev,
+              students: (prev.students || []).map((s) =>
+                !section || s.section === section ? { ...s, status: 'present' } : s
+              ),
+              rollStudents: (prev.rollStudents || []).map((s) =>
+                !section || s.section === section ? { ...s, status: 'present' } : s
+              ),
+            }));
+          }
+        },
+      };
+    }
   );
 
   const submitRollMutation = createWorkspaceMutation(
@@ -1060,6 +1697,18 @@ export function CampusProvider({ children }) {
             ? 'Class X-B'
             : snapshot?.school?.rollSectionLabel || 'Morning';
       return `${label} roll verified and submitted.`;
+    },
+    (vars) => {
+      const section = typeof vars === 'string' ? vars : vars?.section;
+      const date = typeof vars === 'object' ? vars?.date : undefined;
+      return {
+        method: 'POST',
+        path: '/api/roll/submit',
+        body: { section: section || undefined, date: date || undefined },
+        label: `Submit roll (${section || 'all'})`,
+        category: 'Attendance',
+        dedupeKey: `roll:submit:${section || 'all'}:${date || 'today'}`,
+      };
     }
   );
 
@@ -1069,6 +1718,15 @@ export function CampusProvider({ children }) {
     (prev, section) => ({
       ...prev,
       publishedSections: { ...prev.publishedSections, [section]: true },
+    }),
+    ( _next, section) =>
+      `Term II report cards published for Class ${section === '10b' ? 'X-B' : 'XI-A'}.`,
+    (section) => ({
+      method: 'POST',
+      path: `/api/gradebook/${encodeURIComponent(section)}/publish`,
+      label: `Publish gradebook (${section})`,
+      category: 'Gradebook',
+      dedupeKey: `gradebook:publish:${section}`,
     })
   );
 
@@ -1096,35 +1754,78 @@ export function CampusProvider({ children }) {
           };
         }),
       },
+    }),
+    null,
+    ({ section, studentId, field, value }) => ({
+      method: 'PATCH',
+      path: `/api/gradebook/${encodeURIComponent(section)}/${encodeURIComponent(studentId)}`,
+      body: { field, value },
+      label: `Update ${field} (${studentId})`,
+      category: 'Gradebook',
+      dedupeKey: `gradebook:${section}:${studentId}:${field}`,
     })
   );
 
-  const updateRemarkMutation = useMutation({
-    mutationFn: ({ section, studentId, remark }) =>
+  const updateRemarkMutation = createWorkspaceMutation(
+    ({ section, studentId, remark }) =>
       apiRequest(`/api/gradebook/${encodeURIComponent(section)}/${encodeURIComponent(studentId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ field: 'remark', value: remark }),
       }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Report card remark saved.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to save report remark.'),
-  });
+    (prev, { section, studentId, remark }) => ({
+      ...prev,
+      gradebook: {
+        ...prev.gradebook,
+        [section]: (prev.gradebook[section] || []).map((entry) =>
+          entry.studentId === studentId ? { ...entry, remark } : entry
+        ),
+      },
+    }),
+    'Report card remark saved.',
+    ({ section, studentId, remark }) => ({
+      method: 'PATCH',
+      path: `/api/gradebook/${encodeURIComponent(section)}/${encodeURIComponent(studentId)}`,
+      body: { field: 'remark', value: remark },
+      label: `Report remark (${studentId})`,
+      category: 'Gradebook',
+      dedupeKey: `gradebook:${section}:${studentId}:remark`,
+    })
+  );
 
-  const createInvoiceMutation = useMutation({
-    mutationFn: (input) =>
+  const createInvoiceMutation = createWorkspaceMutation(
+    (input) =>
       apiRequest('/api/invoices', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: (nextSnap, vars) => {
-      syncSnapshotCaches(nextSnap);
-      showToast(`Fee challan created for ${vars.studentName}.`);
-    },
-    onError: (err) => showToast(err.message || 'Unable to create fee invoice.'),
-  });
+    (prev, input) => ({
+      ...prev,
+      invoices: [
+        {
+          id: `offline-inv-${Date.now()}`,
+          studentId: input.studentId || '',
+          studentName: input.studentName || 'Student',
+          feeHead: input.feeHead || 'Fee Challan',
+          amountINR: Number(input.amountINR || 0),
+          dueDate: input.dueDate || formatShortDateLabel(),
+          status: 'Due',
+          offlinePending: true,
+        },
+        ...(prev.invoices || []),
+      ],
+    }),
+    (_res, vars) => `Fee challan created for ${vars.studentName}.`,
+    (input) => ({
+      method: 'POST',
+      path: '/api/invoices',
+      body: input,
+      label: `Create challan (${input.studentName || 'student'})`,
+      category: 'Fees',
+    })
+  );
 
   const createBulkInvoicesMutation = useMutation({
-    mutationFn: (input) =>
-      apiRequest('/api/invoices/bulk', { method: 'POST', body: JSON.stringify(input) }),
+    mutationFn: (input) => {
+      requireOnlineGuard('Bulk challan generation');
+      return apiRequest('/api/invoices/bulk', { method: 'POST', body: JSON.stringify(input) });
+    },
     onSuccess: (res) => {
       if (res?.snapshot) {
         syncSnapshotCaches(res.snapshot);
@@ -1148,7 +1849,14 @@ export function CampusProvider({ children }) {
       ...prev,
       invoices: prev.invoices.map((inv) => (inv.id === id ? { ...inv, reminded: true } : inv)),
     }),
-    'UPI & fee challan reminder dispatched to parent.'
+    'UPI & fee challan reminder dispatched to parent.',
+    (id) => ({
+      method: 'POST',
+      path: `/api/invoices/${encodeURIComponent(id)}/remind`,
+      label: `Fee reminder (${id})`,
+      category: 'Fees',
+      dedupeKey: `invoice:remind:${id}`,
+    })
   );
 
   const remindAllInvoicesMutation = createWorkspaceMutation(
@@ -1159,7 +1867,14 @@ export function CampusProvider({ children }) {
         inv.status !== 'Paid' ? { ...inv, reminded: true } : inv
       ),
     }),
-    'Batch UPI / challan reminders sent for open invoices.'
+    'Batch UPI / challan reminders sent for open invoices.',
+    () => ({
+      method: 'POST',
+      path: '/api/invoices/remind-all',
+      label: 'Batch fee reminders',
+      category: 'Fees',
+      dedupeKey: 'invoice:remind-all',
+    })
   );
 
   const markInvoicePaidMutation = createWorkspaceMutation(
@@ -1192,53 +1907,107 @@ export function CampusProvider({ children }) {
         ),
       };
     },
-    'Payment approved, receipt issued, and posted to ledger.'
+    'Payment approved, receipt issued, and posted to ledger.',
+    (vars) => {
+      const id = typeof vars === 'string' ? vars : vars.id;
+      const paymentMode = typeof vars === 'object' && vars?.paymentMode ? vars.paymentMode : 'UPI';
+      return {
+        method: 'POST',
+        path: `/api/invoices/${encodeURIComponent(id)}/pay`,
+        body: { paymentMode },
+        label: `Record payment (${id})`,
+        category: 'Fees',
+        dedupeKey: `invoice:pay:${id}`,
+      };
+    }
   );
 
-  const approveInvoicePaymentMutation = useMutation({
-    mutationFn: ({ id, paymentMode = 'UPI' }) =>
+  const approveInvoicePaymentMutation = createWorkspaceMutation(
+    ({ id, paymentMode = 'UPI' }) =>
       apiRequest(`/api/invoices/${encodeURIComponent(id)}/approve`, {
         method: 'POST',
         body: JSON.stringify({ paymentMode }),
       }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Payment approved, official receipt issued, and posted to ledger.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to approve payment.'),
-  });
+    (prev, { id, paymentMode = 'UPI' }) => ({
+      ...prev,
+      invoices: prev.invoices.map((inv) =>
+        inv.id === id
+          ? {
+              ...inv,
+              status: 'Paid',
+              paidDate: formatShortDateLabel(),
+              paymentMode,
+              reminded: false,
+            }
+          : inv
+      ),
+    }),
+    'Payment approved, official receipt issued, and posted to ledger.',
+    ({ id, paymentMode = 'UPI' }) => ({
+      method: 'POST',
+      path: `/api/invoices/${encodeURIComponent(id)}/approve`,
+      body: { paymentMode },
+      label: `Approve payment (${id})`,
+      category: 'Fees',
+      dedupeKey: `invoice:approve:${id}`,
+    })
+  );
 
-  const submitInvoiceUtrMutation = useMutation({
-    mutationFn: ({ id, paymentRef }) =>
+  const submitInvoiceUtrMutation = createWorkspaceMutation(
+    ({ id, paymentRef }) =>
       apiRequest(`/api/invoices/${encodeURIComponent(id)}/submit-utr`, {
         method: 'POST',
         body: JSON.stringify({ paymentRef }),
       }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('UTR reference submitted. Accounts desk will verify and approve your receipt.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to submit payment reference.'),
-  });
+    (prev, { id, paymentRef }) => ({
+      ...prev,
+      invoices: prev.invoices.map((inv) =>
+        inv.id === id
+          ? { ...inv, status: 'Pending Verification', paymentRef, paymentMode: 'UPI / UTR' }
+          : inv
+      ),
+    }),
+    'UTR reference submitted. Accounts desk will verify and approve your receipt.',
+    ({ id, paymentRef }) => ({
+      method: 'POST',
+      path: `/api/invoices/${encodeURIComponent(id)}/submit-utr`,
+      body: { paymentRef },
+      label: `Submit UTR (${id})`,
+      category: 'Fees',
+      dedupeKey: `invoice:utr:${id}`,
+    })
+  );
 
-  const rejectInvoiceUtrMutation = useMutation({
-    mutationFn: ({ id, reason }) =>
+  const rejectInvoiceUtrMutation = createWorkspaceMutation(
+    ({ id, reason }) =>
       apiRequest(`/api/invoices/${encodeURIComponent(id)}/reject-utr`, {
         method: 'POST',
         body: JSON.stringify({ reason }),
       }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Payment submission rejected and returned to parent with reason.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to reject payment submission.'),
-  });
+    (prev, { id, reason }) => ({
+      ...prev,
+      invoices: prev.invoices.map((inv) =>
+        inv.id === id ? { ...inv, status: 'Due', rejectionReason: reason || '' } : inv
+      ),
+    }),
+    'Payment submission rejected and returned to parent with reason.',
+    ({ id, reason }) => ({
+      method: 'POST',
+      path: `/api/invoices/${encodeURIComponent(id)}/reject-utr`,
+      body: { reason },
+      label: `Reject UTR (${id})`,
+      category: 'Fees',
+      dedupeKey: `invoice:reject-utr:${id}`,
+    })
+  );
 
   const deleteInvoiceMutation = useMutation({
-    mutationFn: (id) =>
-      apiRequest(`/api/invoices/${encodeURIComponent(id)}`, {
+    mutationFn: (id) => {
+      requireOnlineGuard('Deleting a fee challan');
+      return apiRequest(`/api/invoices/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-      }),
+      });
+    },
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
       showToast('Unpaid fee challan removed.');
@@ -1246,34 +2015,69 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to delete fee challan.'),
   });
 
-  const createAssignmentMutation = useMutation({
-    mutationFn: (payload) =>
+  const createAssignmentMutation = createWorkspaceMutation(
+    (payload) =>
       apiRequest('/api/assignments', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: (nextSnap, vars) => {
-      syncSnapshotCaches(nextSnap);
-      showToast(`Homework "${vars.title}" assigned to Class ${vars.section === '11a' ? 'XI-A' : 'X-B'}.`);
-    },
-    onError: (err) => showToast(err.message || 'Unable to post assignment.'),
-  });
+    (prev, payload) => ({
+      ...prev,
+      assignments: [
+        {
+          id: `offline-asg-${Date.now()}`,
+          ...payload,
+          submissions: [],
+          offlinePending: true,
+        },
+        ...(prev.assignments || []),
+      ],
+    }),
+    (_res, vars) =>
+      `Homework "${vars.title}" assigned to Class ${vars.section === '11a' ? 'XI-A' : 'X-B'}.`,
+    (payload) => ({
+      method: 'POST',
+      path: '/api/assignments',
+      body: payload,
+      label: `Assign homework (${payload.title || 'homework'})`,
+      category: 'Homework',
+    })
+  );
 
-  const submitAssignmentMutation = useMutation({
-    mutationFn: ({ assignmentId, text }) =>
+  const submitAssignmentMutation = createWorkspaceMutation(
+    ({ assignmentId, text }) =>
       apiRequest(`/api/assignments/${encodeURIComponent(assignmentId)}/submit`, {
         method: 'POST',
         body: JSON.stringify({ text }),
       }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Homework submitted successfully to your teacher.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to submit assignment.'),
-  });
+    (prev, { assignmentId, text }) => ({
+      ...prev,
+      assignments: (prev.assignments || []).map((a) => {
+        if (a.id !== assignmentId) return a;
+        const studentId = currentUser?.linkedStudentIds?.[0] || currentUser?.id || 'me';
+        const filtered = (a.submissions || []).filter((s) => s.studentId !== studentId);
+        return {
+          ...a,
+          submissions: [
+            ...filtered,
+            { studentId, text, submittedAt: formatShortDateLabel(), offlinePending: true },
+          ],
+        };
+      }),
+    }),
+    'Homework submitted successfully to your teacher.',
+    ({ assignmentId, text }) => ({
+      method: 'POST',
+      path: `/api/assignments/${encodeURIComponent(assignmentId)}/submit`,
+      body: { text },
+      label: `Submit homework (${assignmentId})`,
+      category: 'Homework',
+      dedupeKey: `assignment:submit:${assignmentId}`,
+    })
+  );
 
-  const gradeSubmissionMutation = useMutation({
-    mutationFn: ({ assignmentId, studentId, marks, feedback }) =>
+  const gradeSubmissionMutation = createWorkspaceMutation(
+    ({ assignmentId, studentId, marks, feedback }) =>
       apiRequest(
         `/api/assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(studentId)}/grade`,
         {
@@ -1281,18 +2085,36 @@ export function CampusProvider({ children }) {
           body: JSON.stringify({ marks, feedback }),
         }
       ),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Submission graded and feedback saved.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to save grade.'),
-  });
+    (prev, { assignmentId, studentId, marks, feedback }) => ({
+      ...prev,
+      assignments: (prev.assignments || []).map((a) => {
+        if (a.id !== assignmentId) return a;
+        return {
+          ...a,
+          submissions: (a.submissions || []).map((s) =>
+            s.studentId === studentId ? { ...s, marks, feedback, graded: true } : s
+          ),
+        };
+      }),
+    }),
+    'Submission graded and feedback saved.',
+    ({ assignmentId, studentId, marks, feedback }) => ({
+      method: 'PATCH',
+      path: `/api/assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(studentId)}/grade`,
+      body: { marks, feedback },
+      label: `Grade submission (${studentId})`,
+      category: 'Homework',
+      dedupeKey: `assignment:grade:${assignmentId}:${studentId}`,
+    })
+  );
 
   const deleteAssignmentMutation = useMutation({
-    mutationFn: (id) =>
-      apiRequest(`/api/assignments/${encodeURIComponent(id)}`, {
+    mutationFn: (id) => {
+      requireOnlineGuard('Removing an assignment');
+      return apiRequest(`/api/assignments/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-      }),
+      });
+    },
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
       showToast('Homework assignment removed.');
@@ -1300,41 +2122,68 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to remove assignment.'),
   });
 
-  const createLeaveRequestMutation = useMutation({
-    mutationFn: (payload) =>
+  const createLeaveRequestMutation = createWorkspaceMutation(
+    (payload) =>
       apiRequest('/api/leave-requests', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Leave / gate-pass request submitted for review.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to submit leave request.'),
-  });
+    (prev, payload) => ({
+      ...prev,
+      leaveRequests: [
+        {
+          id: `offline-lv-${Date.now()}`,
+          ...payload,
+          status: 'Pending',
+          createdAt: formatShortDateLabel(),
+          offlinePending: true,
+        },
+        ...(prev.leaveRequests || []),
+      ],
+    }),
+    'Leave / gate-pass request submitted for review.',
+    (payload) => ({
+      method: 'POST',
+      path: '/api/leave-requests',
+      body: payload,
+      label: `Leave request (${payload.studentName || payload.type || 'leave'})`,
+      category: 'Leave & Gate',
+    })
+  );
 
-  const decideLeaveRequestMutation = useMutation({
-    mutationFn: ({ id, status, decisionNote }) =>
+  const decideLeaveRequestMutation = createWorkspaceMutation(
+    ({ id, status, decisionNote }) =>
       apiRequest(`/api/leave-requests/${encodeURIComponent(id)}/decision`, {
         method: 'PATCH',
         body: JSON.stringify({ status, decisionNote }),
       }),
-    onSuccess: (nextSnap, vars) => {
-      syncSnapshotCaches(nextSnap);
-      showToast(
-        vars.status === 'Approved'
-          ? 'Leave approved. Gate pass / excused attendance updated automatically.'
-          : `Leave request marked ${vars.status}.`
-      );
-    },
-    onError: (err) => showToast(err.message || 'Unable to update leave request.'),
-  });
+    (prev, { id, status, decisionNote }) => ({
+      ...prev,
+      leaveRequests: (prev.leaveRequests || []).map((lr) =>
+        lr.id === id ? { ...lr, status, decisionNote: decisionNote || lr.decisionNote } : lr
+      ),
+    }),
+    (_res, vars) =>
+      vars.status === 'Approved'
+        ? 'Leave approved. Gate pass / excused attendance updated automatically.'
+        : `Leave request marked ${vars.status}.`,
+    ({ id, status, decisionNote }) => ({
+      method: 'PATCH',
+      path: `/api/leave-requests/${encodeURIComponent(id)}/decision`,
+      body: { status, decisionNote },
+      label: `Leave ${status.toLowerCase()} (${id})`,
+      category: 'Leave & Gate',
+      dedupeKey: `leave:decision:${id}`,
+    })
+  );
 
   const withdrawLeaveRequestMutation = useMutation({
-    mutationFn: (id) =>
-      apiRequest(`/api/leave-requests/${encodeURIComponent(id)}`, {
+    mutationFn: (id) => {
+      requireOnlineGuard('Withdrawing a leave request');
+      return apiRequest(`/api/leave-requests/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-      }),
+      });
+    },
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
       showToast('Leave request withdrawn.');
@@ -1342,24 +2191,42 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to withdraw leave request.'),
   });
 
-  const createNoticeMutation = useMutation({
-    mutationFn: (payload) =>
+  const createNoticeMutation = createWorkspaceMutation(
+    (payload) =>
       apiRequest('/api/notices', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('School circular published.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to publish circular.'),
-  });
+    (prev, payload) => ({
+      ...prev,
+      notices: [
+        {
+          id: `offline-ntc-${Date.now()}`,
+          ...payload,
+          date: formatShortDateLabel(),
+          authorName: currentUser?.name || '',
+          offlinePending: true,
+        },
+        ...(prev.notices || []),
+      ],
+    }),
+    'School circular published.',
+    (payload) => ({
+      method: 'POST',
+      path: '/api/notices',
+      body: payload,
+      label: `Notice (${payload.title || 'circular'})`,
+      category: 'Notices',
+    })
+  );
 
   const deleteNoticeMutation = useMutation({
-    mutationFn: (id) =>
-      apiRequest(`/api/notices/${encodeURIComponent(id)}`, {
+    mutationFn: (id) => {
+      requireOnlineGuard('Removing a circular');
+      return apiRequest(`/api/notices/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-      }),
+      });
+    },
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
       showToast('Circular removed.');
@@ -1367,19 +2234,36 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to remove circular.'),
   });
 
-  const addCareMutation = useMutation({
-    mutationFn: (item) =>
+  const addCareMutation = createWorkspaceMutation(
+    (item) =>
       apiRequest('/api/care', { method: 'POST', body: JSON.stringify(item) }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Care desk entry logged.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to log care desk entry.'),
-  });
+    (prev, item) => ({
+      ...prev,
+      careItems: [
+        {
+          id: `offline-care-${Date.now()}`,
+          ...item,
+          status: item.status || 'Open',
+          offlinePending: true,
+        },
+        ...(prev.careItems || []),
+      ],
+    }),
+    'Care desk entry logged.',
+    (item) => ({
+      method: 'POST',
+      path: '/api/care',
+      body: item,
+      label: `Care entry (${item.studentName || item.type || 'gate'})`,
+      category: 'Care & Gate',
+    })
+  );
 
   const deleteCareMutation = useMutation({
-    mutationFn: (id) =>
-      apiRequest(`/api/care/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    mutationFn: (id) => {
+      requireOnlineGuard('Removing a care entry');
+      return apiRequest(`/api/care/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    },
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
       showToast('Care desk entry removed.');
@@ -1387,37 +2271,63 @@ export function CampusProvider({ children }) {
     onError: (err) => showToast(err.message || 'Unable to remove care desk entry.'),
   });
 
-  const updateCareStatusMutation = useMutation({
-    mutationFn: ({ id, status }) =>
+  const updateCareStatusMutation = createWorkspaceMutation(
+    ({ id, status }) =>
       apiRequest(`/api/care/${encodeURIComponent(id)}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       }),
-    onSuccess: (nextSnap, vars) => {
-      syncSnapshotCaches(nextSnap);
-      showToast(`Care entry marked ${vars.status}.`);
-    },
-    onError: (err) => showToast(err.message || 'Unable to update care status.'),
-  });
+    (prev, { id, status }) => ({
+      ...prev,
+      careItems: (prev.careItems || []).map((c) => (c.id === id ? { ...c, status } : c)),
+    }),
+    (_res, vars) => `Care entry marked ${vars.status}.`,
+    ({ id, status }) => ({
+      method: 'PATCH',
+      path: `/api/care/${encodeURIComponent(id)}/status`,
+      body: { status },
+      label: `Care status ${status} (${id})`,
+      category: 'Care & Gate',
+      dedupeKey: `care:status:${id}`,
+    })
+  );
 
-  // Internal School Messaging API helpers
+  // Internal School Messaging API helpers with offline caching & outbox queueing
   const fetchConversationMessages = useCallback(
-    (conversationId) => apiRequest(`/api/messages/conversations/${encodeURIComponent(conversationId)}`),
-    [apiRequest]
+    async (conversationId) => {
+      const cacheKey =
+        activeScopeKey && conversationId ? `thread:${activeScopeKey}:${conversationId}` : '';
+      try {
+        const data = await apiRequest(
+          `/api/messages/conversations/${encodeURIComponent(conversationId)}`
+        );
+        if (cacheKey) await setOfflineCache(cacheKey, data);
+        return data;
+      } catch (err) {
+        if (isNetworkOfflineError(err) && cacheKey) {
+          const cached = await getOfflineCache(cacheKey);
+          if (cached) return cached;
+        }
+        throw err;
+      }
+    },
+    [activeScopeKey, apiRequest]
   );
 
   const createConversation = useCallback(
     async ({ recipientIds, title, type }) => {
+      requireOnlineGuard('Starting a new conversation');
       const res = await apiRequest('/api/messages/conversations', {
         method: 'POST',
         body: JSON.stringify({ recipientIds, title, type }),
       });
       if (Array.isArray(res.conversations)) {
-        queryClient.setQueryData(conversationsKey, (prev) => ({
-          ...(prev || {}),
+        const payload = {
           conversations: res.conversations,
-          onlineUserIds: prev?.onlineUserIds || onlineUserIds,
-        }));
+          onlineUserIds,
+        };
+        queryClient.setQueryData(conversationsKey, payload);
+        if (activeScopeKey) setOfflineCache(`conversations:${activeScopeKey}`, payload);
       } else {
         queryClient.invalidateQueries({ queryKey: conversationsKey });
       }
@@ -1426,46 +2336,134 @@ export function CampusProvider({ children }) {
       }
       return res;
     },
-    [apiRequest, conversationsKey, onlineUserIds, queryClient]
+    [activeScopeKey, apiRequest, conversationsKey, onlineUserIds, queryClient]
   );
 
   const sendMessage = useCallback(
     async (conversationId, body, clientMsgId) => {
-      const res = await apiRequest(
-        `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
-        {
+      const queueOfflineMessage = async () => {
+        const queuedMsg = {
+          id: clientMsgId || `cli-${Date.now()}`,
+          clientMsgId: clientMsgId || `cli-${Date.now()}`,
+          conversationId,
+          senderId: currentUserRef.current?.id || '',
+          senderName: currentUserRef.current?.name || 'You',
+          senderRole: currentUserRef.current?.role || sessionRef.current.role,
+          body,
+          createdAtIso: new Date().toISOString(),
+          readBy: currentUserRef.current?.id ? [currentUserRef.current.id] : [],
+          pending: true,
+          offlineQueued: true,
+        };
+        await enqueueOutboxMutation({
+          scopeKey: activeScopeKey,
+          schoolId: sessionRef.current.schoolId,
+          userId: currentUserRef.current?.id || '',
+          role: currentUserRef.current?.role || sessionRef.current.role,
           method: 'POST',
-          body: JSON.stringify({ body, clientMsgId }),
-        }
-      );
-      if (res.message) {
+          path: `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
+          body: { body, clientMsgId: queuedMsg.clientMsgId },
+          label: `Message: ${String(body).slice(0, 36)}`,
+          category: 'Messages',
+          clientMsgId: queuedMsg.clientMsgId,
+        });
+        await refreshOutboxState(activeScopeKey);
+
         const threadKey = [
           'messages',
-          session.schoolId,
-          currentUser?.id || 'anon',
+          sessionRef.current.schoolId,
+          currentUserRef.current?.id || 'anon',
           'thread',
           conversationId,
         ];
-        queryClient.setQueryData(threadKey, (prev) => {
-          if (!prev) return prev;
-          const exists = (prev.messages || []).some(
-            (m) =>
-              m.id === res.message.id ||
-              (m.clientMsgId && m.clientMsgId === res.message.clientMsgId)
+        const nextThread = queryClient.setQueryData(threadKey, (prev) => {
+          const list = (prev?.messages || []).filter(
+            (m) => m.id !== queuedMsg.clientMsgId && m.clientMsgId !== queuedMsg.clientMsgId
           );
-          if (exists) return prev;
-          return { ...prev, messages: [...(prev.messages || []), res.message] };
+          return { ...(prev || {}), messages: [...list, queuedMsg] };
         });
-        queryClient.invalidateQueries({ queryKey: conversationsKey });
+        if (activeScopeKey && nextThread) {
+          await setOfflineCache(`thread:${activeScopeKey}:${conversationId}`, nextThread);
+        }
+        const nextConvs = queryClient.setQueryData(conversationsKey, (prev) => {
+          if (!prev?.conversations) return prev;
+          return {
+            ...prev,
+            conversations: prev.conversations.map((c) =>
+              c.id === conversationId
+                ? { ...c, lastMessageText: body, lastMessageAtIso: queuedMsg.createdAtIso }
+                : c
+            ),
+          };
+        });
+        if (activeScopeKey && nextConvs) {
+          await setOfflineCache(`conversations:${activeScopeKey}`, nextConvs);
+        }
+        showToast('Message saved offline — will send when connected.');
+        return { queuedOffline: true, message: queuedMsg };
+      };
+
+      if (activeScopeKey && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setIsOnline(false);
+        return queueOfflineMessage();
       }
-      return res;
+
+      try {
+        const res = await apiRequest(
+          `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ body, clientMsgId }),
+          }
+        );
+        if (res.message) {
+          const threadKey = [
+            'messages',
+            session.schoolId,
+            currentUser?.id || 'anon',
+            'thread',
+            conversationId,
+          ];
+          const nextThread = queryClient.setQueryData(threadKey, (prev) => {
+            if (!prev) return prev;
+            const exists = (prev.messages || []).some(
+              (m) =>
+                m.id === res.message.id ||
+                (m.clientMsgId && m.clientMsgId === res.message.clientMsgId)
+            );
+            if (exists) return prev;
+            return { ...prev, messages: [...(prev.messages || []), res.message] };
+          });
+          if (activeScopeKey && nextThread) {
+            setOfflineCache(`thread:${activeScopeKey}:${conversationId}`, nextThread);
+          }
+          queryClient.invalidateQueries({ queryKey: conversationsKey });
+        }
+        return res;
+      } catch (err) {
+        if (activeScopeKey && isNetworkOfflineError(err)) {
+          setIsOnline(false);
+          return queueOfflineMessage();
+        }
+        throw err;
+      }
     },
-    [apiRequest, conversationsKey, currentUser?.id, queryClient, session.schoolId]
+    [
+      activeScopeKey,
+      apiRequest,
+      conversationsKey,
+      currentUser?.id,
+      queryClient,
+      refreshOutboxState,
+      session.schoolId,
+      showToast,
+    ]
   );
 
   const markConversationRead = useCallback(
     async (conversationId) => {
       if (!conversationId) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       await apiRequest(
         `/api/messages/conversations/${encodeURIComponent(conversationId)}/read`,
         { method: 'POST' }
@@ -1478,30 +2476,47 @@ export function CampusProvider({ children }) {
   const updateSettingsMutation = createWorkspaceMutation(
     (next) => apiRequest('/api/settings', { method: 'PUT', body: JSON.stringify(next) }),
     (prev, next) => ({ ...prev, settings: next }),
-    `${snapshot?.school?.shortName || 'School'} configuration saved.`
+    `${snapshot?.school?.shortName || 'School'} configuration saved.`,
+    (next) => ({
+      method: 'PUT',
+      path: '/api/settings',
+      body: next,
+      label: 'Update school settings',
+      category: 'Settings',
+      dedupeKey: 'settings',
+    })
   );
 
-  const updateTimetableMutation = useMutation({
-    mutationFn: (nextTimetable) =>
+  const updateTimetableMutation = createWorkspaceMutation(
+    (nextTimetable) =>
       apiRequest('/api/timetable', {
         method: 'PUT',
         body: JSON.stringify({ timetable: nextTimetable }),
       }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Master timetable and substitutions saved.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to save timetable.'),
-  });
+    (prev, nextTimetable) => ({ ...prev, timetable: nextTimetable }),
+    'Master timetable and substitutions saved.',
+    (nextTimetable) => ({
+      method: 'PUT',
+      path: '/api/timetable',
+      body: { timetable: nextTimetable },
+      label: 'Update timetable',
+      category: 'Timetable',
+      dedupeKey: 'timetable',
+    })
+  );
 
-  const resetTimetableMutation = useMutation({
-    mutationFn: () => apiRequest('/api/timetable/reset', { method: 'POST' }),
-    onSuccess: (nextSnap) => {
-      syncSnapshotCaches(nextSnap);
-      showToast('Timetable reset to default weekly schedule.');
-    },
-    onError: (err) => showToast(err.message || 'Unable to reset timetable.'),
-  });
+  const resetTimetableMutation = createWorkspaceMutation(
+    () => apiRequest('/api/timetable/reset', { method: 'POST' }),
+    (prev) => ({ ...prev, timetable: TIMETABLE_BY_DAY }),
+    'Timetable reset to default weekly schedule.',
+    () => ({
+      method: 'POST',
+      path: '/api/timetable/reset',
+      label: 'Reset timetable',
+      category: 'Timetable',
+      dedupeKey: 'timetable',
+    })
+  );
 
   const payParentLabFeeMutation = createWorkspaceMutation(
     (studentId) =>
@@ -1510,7 +2525,15 @@ export function CampusProvider({ children }) {
         body: JSON.stringify(studentId ? { studentId } : {}),
       }),
     null,
-    'Excursion fee challan (₹1,450) issued as Due. Pay online or submit UTR for Accounts verification.'
+    'Excursion fee challan (₹1,450) issued as Due. Pay online or submit UTR for Accounts verification.',
+    (studentId) => ({
+      method: 'POST',
+      path: '/api/parent/pay-lab-fee',
+      body: studentId ? { studentId } : {},
+      label: 'Issue excursion fee challan',
+      category: 'Fees',
+      dedupeKey: `parent:lab-fee:${studentId || 'default'}`,
+    })
   );
 
   const signParentSlipMutation = createWorkspaceMutation(
@@ -1531,11 +2554,22 @@ export function CampusProvider({ children }) {
         parentSlipSigned: true,
       };
     },
-    'Botanical excursion permission slip signed.'
+    'Botanical excursion permission slip signed.',
+    (studentId) => ({
+      method: 'POST',
+      path: '/api/parent/sign-slip',
+      body: studentId ? { studentId } : {},
+      label: 'Sign excursion slip',
+      category: 'Parent',
+      dedupeKey: `parent:sign-slip:${studentId || 'default'}`,
+    })
   );
 
   const resetDemoMutation = useMutation({
-    mutationFn: () => apiRequest('/api/workspace/reset', { method: 'POST' }),
+    mutationFn: () => {
+      requireOnlineGuard('Resetting school snapshot');
+      return apiRequest('/api/workspace/reset', { method: 'POST' });
+    },
     onSuccess: (nextSnap) => {
       syncSnapshotCaches(nextSnap);
       showToast(`${nextSnap.school?.shortName} workspace restored to initial Term II snapshot.`);
@@ -1695,12 +2729,7 @@ export function CampusProvider({ children }) {
           markAllPresentMutation.mutateAsync({ section: section || undefined, date: date || undefined }),
         submitRoll: (section, date) =>
           submitRollMutation.mutateAsync({ section: section || undefined, date: date || undefined }),
-        publishGradebookSection: (section) => {
-          showToast(
-            `Term II report cards published for Class ${section === '10b' ? 'X-B' : 'XI-A'}.`
-          );
-          publishGradebookMutation.mutate(section);
-        },
+        publishGradebookSection: (section) => publishGradebookMutation.mutate(section),
         updateGradebookScore: (section, studentId, field, value) => {
           const clamped = Math.max(0, Math.min(100, Math.round(value)));
           updateScoreMutation.mutate({ section, studentId, field, value: clamped });
@@ -1754,6 +2783,21 @@ export function CampusProvider({ children }) {
         signParentSlip: (studentId) => signParentSlipMutation.mutate(studentId),
         toggleDarkMode: () => setDarkMode((d) => !d),
         resetDemoData: () => resetDemoMutation.mutate(),
+        isOnline,
+        isSyncing,
+        syncVersion,
+        activeScopeKey,
+        lastSyncedAt,
+        syncPausedReason,
+        outboxItems,
+        pendingCount,
+        devicePendingCount,
+        failedMutations,
+        syncNow: () => syncPendingMutations({ skipProbe: false, manual: true }),
+        retryFailedMutation,
+        retryAllFailedMutations,
+        discardQueuedMutation,
+        queueOfflineMutation,
         apiRequest,
         syncSnapshotCaches,
       }}

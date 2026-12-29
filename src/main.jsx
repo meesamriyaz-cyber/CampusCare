@@ -33,3 +33,16 @@ createRoot(document.getElementById('root')).render(
     <App />
   </QueryClientProvider>
 );
+
+if (
+  import.meta.env.PROD &&
+  typeof window !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  /^https?:$/i.test(window.location.protocol)
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+      // Ignore registration failures in restricted webviews/iframes
+    });
+  });
+}

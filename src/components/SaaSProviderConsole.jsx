@@ -14,6 +14,7 @@ import {
 import { createDefaultEntitlements, MODULE_CATALOG } from '../data/moduleCatalog';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
+import { OfflineSyncBar } from './OfflineSyncBar';
 import {
   buildSchoolPortalUrl,
   PROVIDER_FRONTEND_HOST,
@@ -373,6 +374,8 @@ export function SaaSProviderConsole() {
           </div>
         </div>
       </header>
+
+      <OfflineSyncBar providerMode />
 
       <main className="flex-1 max-w-[1320px] w-full mx-auto px-gutter-md md:px-gutter-xl py-gutter-lg md:py-gutter-xl flex flex-col gap-gutter-xl">
         {/* Commercial & Tenant KPI Strip */}

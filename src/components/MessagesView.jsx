@@ -42,6 +42,7 @@ export function MessagesView() {
     markConversationRead,
     isLoadingConversations,
     isLoadingContacts,
+    isOnline,
     showToast,
   } = useCampus();
 
@@ -542,12 +543,27 @@ export function MessagesView() {
                         </div>
                         <div className="flex items-center gap-1 mt-0.5 px-1 font-mono text-[11px] text-light-on-surface-variant">
                           <span>{formatMessageTime(msg.createdAtIso)}</span>
+                          {msg.offlineQueued && (
+                            <span className="text-amber-700 dark:text-amber-300">
+                              · Queued offline
+                            </span>
+                          )}
                           {isMine && (
                             <span
                               className="material-symbols-outlined text-[14px]"
-                              aria-label={otherReads > 0 ? 'Read' : 'Sent'}
+                              aria-label={
+                                msg.offlineQueued
+                                  ? 'Queued offline'
+                                  : otherReads > 0
+                                    ? 'Read'
+                                    : 'Sent'
+                              }
                             >
-                              {msg.pending ? 'schedule' : otherReads > 0 ? 'done_all' : 'done'}
+                              {msg.pending || msg.offlineQueued
+                                ? 'schedule'
+                                : otherReads > 0
+                                  ? 'done_all'
+                                  : 'done'}
                             </span>
                           )}
                         </div>
@@ -568,7 +584,11 @@ export function MessagesView() {
                   maxLength={1500}
                   value={composerText}
                   onChange={(e) => setComposerText(e.target.value)}
-                  placeholder={`Message ${activeConversation.title}…`}
+                  placeholder={
+                    isOnline
+                      ? `Message ${activeConversation.title}…`
+                      : `Offline — message to ${activeConversation.title} will queue and send on reconnect…`
+                  }
                   aria-label="Type your message"
                   className="flex-1 min-w-0 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant px-gutter-md py-gutter-sm font-body text-body-md"
                 />

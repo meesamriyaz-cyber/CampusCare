@@ -19,8 +19,10 @@ export function AssetsTab({ assetsData, period, onRefresh, apiRequest, showToast
         showToast(`Depreciation preview for ${period}: ${formatINR2(res.totalDepreciation)}.`);
       } else {
         setPreview(null);
-        showToast(`Depreciation posted for ${period}.`);
-        await onRefresh();
+        if (!res?.__queuedOffline) {
+          showToast(`Depreciation posted for ${period}.`);
+          await onRefresh();
+        }
       }
     } catch (err) {
       showToast(err?.message || 'Depreciation run failed.');

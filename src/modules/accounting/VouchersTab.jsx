@@ -29,7 +29,7 @@ export function VouchersTab({ accounts, vouchers, period, onRefresh, apiRequest,
     }
     setSaving(true);
     try {
-      await apiRequest('/api/accounting/vouchers', {
+      const res = await apiRequest('/api/accounting/vouchers', {
         method: 'POST',
         body: JSON.stringify({
           type,
@@ -43,11 +43,13 @@ export function VouchersTab({ accounts, vouchers, period, onRefresh, apiRequest,
           })),
         }),
       });
-      showToast('Balanced voucher posted to ledger.');
       setNarration('');
       setReference('');
       setOpen(false);
-      await onRefresh();
+      if (!res?.__queuedOffline) {
+        showToast('Balanced voucher posted to ledger.');
+        await onRefresh();
+      }
     } catch (err) {
       showToast(err?.message || 'Unable to post voucher.');
     } finally {

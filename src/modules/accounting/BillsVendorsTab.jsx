@@ -22,15 +22,18 @@ export function BillsVendorsTab({ vendors, bills, period, onRefresh, apiRequest,
   const handleAddVendor = async (e) => {
     e.preventDefault();
     try {
-      await apiRequest('/api/accounting/vendors', {
+      const res = await apiRequest('/api/accounting/vendors', {
         method: 'POST',
         body: JSON.stringify({ name: vName, gstin: vGstin, stateCode: vState, category: vCategory }),
       });
-      showToast(`Added vendor ${vName}.`);
+      const addedName = vName;
       setVName('');
       setVGstin('');
       setVendorOpen(false);
-      await onRefresh();
+      if (!res?.__queuedOffline) {
+        showToast(`Added vendor ${addedName}.`);
+        await onRefresh();
+      }
     } catch (err) {
       showToast(err?.message || 'Unable to add vendor.');
     }
@@ -39,7 +42,7 @@ export function BillsVendorsTab({ vendors, bills, period, onRefresh, apiRequest,
   const handleAddBill = async (e) => {
     e.preventDefault();
     try {
-      await apiRequest('/api/accounting/bills', {
+      const res = await apiRequest('/api/accounting/bills', {
         method: 'POST',
         body: JSON.stringify({
           vendorId: vendorId || vendors[0]?.id,
@@ -53,11 +56,14 @@ export function BillsVendorsTab({ vendors, bills, period, onRefresh, apiRequest,
           isCommonInput,
         }),
       });
-      showToast(`Purchase bill ${invoiceNo} posted with ITC split.`);
+      const addedNo = invoiceNo;
       setInvoiceNo('');
       setDescription('');
       setBillOpen(false);
-      await onRefresh();
+      if (!res?.__queuedOffline) {
+        showToast(`Purchase bill ${addedNo} posted with ITC split.`);
+        await onRefresh();
+      }
     } catch (err) {
       showToast(err?.message || 'Unable to post purchase bill.');
     }
@@ -65,12 +71,14 @@ export function BillsVendorsTab({ vendors, bills, period, onRefresh, apiRequest,
 
   const handlePayBill = async (billId) => {
     try {
-      await apiRequest(`/api/accounting/bills/${encodeURIComponent(billId)}/pay`, {
+      const res = await apiRequest(`/api/accounting/bills/${encodeURIComponent(billId)}/pay`, {
         method: 'POST',
         body: JSON.stringify({ bankAccountCode: '1020' }),
       });
-      showToast('Vendor bill marked Paid and Payment voucher posted.');
-      await onRefresh();
+      if (!res?.__queuedOffline) {
+        showToast('Vendor bill marked Paid and Payment voucher posted.');
+        await onRefresh();
+      }
     } catch (err) {
       showToast(err?.message || 'Unable to pay bill.');
     }

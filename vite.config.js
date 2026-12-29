@@ -26,6 +26,32 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
+
+          // Inject built hashed asset list & version into dist/sw.js for cold offline reloads
+          const swPath = path.join(distDir, 'sw.js');
+          const builtAssetsDir = path.join(distDir, 'assets');
+          if (fs.existsSync(swPath)) {
+            const precacheList = [];
+            if (fs.existsSync(builtAssetsDir)) {
+              for (const entry of fs.readdirSync(builtAssetsDir)) {
+                if (/\.(js|css|svg|png|jpg|jpeg|webp|woff2?)$/i.test(entry)) {
+                  precacheList.push(`/assets/${entry}`);
+                }
+              }
+            }
+            const buildVersion = `build-${Date.now().toString(36)}`;
+            const rawSw = fs.readFileSync(swPath, 'utf8');
+            const stampedSw = rawSw
+              .replace(
+                "const CACHE_VERSION = '__CACHE_VERSION__';",
+                `const CACHE_VERSION = '${buildVersion}';`
+              )
+              .replace(
+                'const INJECTED_ASSETS = /*__PRECACHE_ASSETS__*/ [];',
+                `const INJECTED_ASSETS = ${JSON.stringify(precacheList)};`
+              );
+            fs.writeFileSync(swPath, stampedSw, 'utf8');
+          }
         },
       },
     ],

@@ -19,8 +19,10 @@ export function PayrollTab({ payroll, period, onRefresh, apiRequest, showToast }
         showToast(`Previewed payroll for ${period} (${res.employeeCount} staff).`);
       } else {
         setPreview(null);
-        showToast(`Payroll posted for ${period}. Salary journal voucher created.`);
-        await onRefresh();
+        if (!res?.__queuedOffline) {
+          showToast(`Payroll posted for ${period}. Salary journal voucher created.`);
+          await onRefresh();
+        }
       }
     } catch (err) {
       showToast(err?.message || 'Payroll run failed.');

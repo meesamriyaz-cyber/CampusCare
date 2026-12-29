@@ -2,6 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCampus } from '../../context/CampusContext';
 import { isSchoolModuleActive } from '../../data/moduleCatalog';
+import {
+  getOfflineCache,
+  isNetworkOfflineError,
+  setOfflineCache,
+} from '../../utils/offlineStore';
 import { BusFormModal } from './BusFormModal';
 import { TransportMap } from './TransportMap';
 
@@ -35,7 +40,16 @@ function formatTime(iso) {
 
 export function TransportFleetView() {
   const queryClient = useQueryClient();
-  const { activeSchool, role, students, apiRequest, showToast } = useCampus();
+  const {
+    activeSchool,
+    activeScopeKey,
+    syncVersion,
+    queueOfflineMutation,
+    role,
+    students,
+    apiRequest,
+    showToast,
+  } = useCampus();
 
   const isManager = role === 'school_admin' || role === 'admin';
   const canOperate = isManager || role === 'faculty';
@@ -43,13 +57,34 @@ export function TransportFleetView() {
   const moduleActive = isSchoolModuleActive(activeSchool, 'transport');
 
   const queryKey = ['transport', activeSchool?.id || 'default'];
+  const transportCacheKey = activeScopeKey ? `transport:${activeScopeKey}` : '';
 
   const overviewQuery = useQuery({
     queryKey,
     enabled: Boolean(activeSchool?.id && moduleActive),
-    queryFn: () => apiRequest('/api/transport/overview'),
+    queryFn: async () => {
+      try {
+        const data = await apiRequest('/api/transport/overview');
+        if (transportCacheKey) await setOfflineCache(transportCacheKey, data);
+        return data;
+      } catch (err) {
+        if (isNetworkOfflineError(err) && transportCacheKey) {
+          const cached = await getOfflineCache(transportCacheKey);
+          if (cached) return cached;
+        }
+        throw err;
+      }
+    },
+    retry: (failureCount, err) => !isNetworkOfflineError(err) && failureCount < 1,
     refetchInterval: 20000,
   });
+
+  useEffect(() => {
+    if (syncVersion > 0 && activeSchool?.id && moduleActive) {
+      queryClient.invalidateQueries({ queryKey });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncVersion]);
 
   const buses = overviewQuery.data?.buses || [];
   const boardingLogs = overviewQuery.data?.boardingLogs || [];
@@ -95,12 +130,22 @@ export function TransportFleetView() {
   ).length;
 
   const updateCache = (overview) => {
-    if (overview) queryClient.setQueryData(queryKey, overview);
+    if (overview) {
+      queryClient.setQueryData(queryKey, overview);
+      if (transportCacheKey) setOfflineCache(transportCacheKey, overview);
+    }
+  };
+
+  const requireTransportOnline = (label) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error(`${label} requires an internet connection.`);
+    }
   };
 
   const saveBusMutation = useMutation({
-    mutationFn: (payload) =>
-      editingBus
+    mutationFn: (payload) => {
+      requireTransportOnline(editingBus ? 'Updating a bus route' : 'Adding a bus route');
+      return editingBus
         ? apiRequest(`/api/transport/buses/${encodeURIComponent(editingBus.id)}`, {
             method: 'PATCH',
             body: JSON.stringify(payload),
@@ -108,7 +153,8 @@ export function TransportFleetView() {
         : apiRequest('/api/transport/buses', {
             method: 'POST',
             body: JSON.stringify(payload),
-          }),
+          });
+    },
     onSuccess: (res) => {
       updateCache(res.overview);
       if (res.bus?.id) setSelectedBusId(res.bus.id);
@@ -120,8 +166,10 @@ export function TransportFleetView() {
   });
 
   const deleteBusMutation = useMutation({
-    mutationFn: (busId) =>
-      apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}`, { method: 'DELETE' }),
+    mutationFn: (busId) => {
+      requireTransportOnline('Removing a bus route');
+      return apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}`, { method: 'DELETE' });
+    },
     onSuccess: (res) => {
       updateCache(res.overview);
       setConfirmDeleteBusId('');
@@ -131,9 +179,31 @@ export function TransportFleetView() {
   });
 
   const advanceBusMutation = useMutation({
-    mutationFn: (busId) =>
-      apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}/advance`, { method: 'POST' }),
+    mutationFn: async (busId) => {
+      const queue = async () => {
+        await queueOfflineMutation({
+          method: 'POST',
+          path: `/api/transport/buses/${encodeURIComponent(busId)}/advance`,
+          label: `Advance bus stop (${busId})`,
+          category: 'Transport',
+        });
+        return { __queuedOffline: true };
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return queue();
+      try {
+        return await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}/advance`, {
+          method: 'POST',
+        });
+      } catch (err) {
+        if (isNetworkOfflineError(err)) return queue();
+        throw err;
+      }
+    },
     onSuccess: (res) => {
+      if (res?.__queuedOffline) {
+        showToast('Stop advance queued offline — will sync when connected.');
+        return;
+      }
       updateCache(res.overview);
       showToast(`${res.bus?.busCode} moved to ${res.bus?.nextStop}.`);
     },
@@ -141,12 +211,43 @@ export function TransportFleetView() {
   });
 
   const pingBusMutation = useMutation({
-    mutationFn: ({ busId, ...coords }) =>
-      apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}/ping`, {
-        method: 'POST',
-        body: JSON.stringify(coords),
-      }),
+    mutationFn: async ({ busId, ...coords }) => {
+      const queue = async () => {
+        await queueOfflineMutation({
+          method: 'POST',
+          path: `/api/transport/buses/${encodeURIComponent(busId)}/ping`,
+          body: coords,
+          label: `GPS ping (${busId})`,
+          category: 'Transport',
+          dedupeKey: `transport:ping:${busId}`,
+        });
+        const prev = queryClient.getQueryData(queryKey);
+        if (prev?.buses) {
+          updateCache({
+            ...prev,
+            buses: prev.buses.map((b) =>
+              b.id === busId ? { ...b, lat: coords.lat, lng: coords.lng, status: coords.status || b.status } : b
+            ),
+          });
+        }
+        return { __queuedOffline: true };
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return queue();
+      try {
+        return await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}/ping`, {
+          method: 'POST',
+          body: JSON.stringify(coords),
+        });
+      } catch (err) {
+        if (isNetworkOfflineError(err)) return queue();
+        throw err;
+      }
+    },
     onSuccess: (res) => {
+      if (res?.__queuedOffline) {
+        showToast('GPS ping saved offline — will sync when connected.');
+        return;
+      }
       updateCache(res.overview);
       showToast(`Live GPS updated for ${res.bus?.busCode}.`);
     },
@@ -154,40 +255,142 @@ export function TransportFleetView() {
   });
 
   const logBoardingMutation = useMutation({
-    mutationFn: (payload) =>
-      apiRequest('/api/transport/boarding', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }),
+    mutationFn: async (payload) => {
+      const studentObj = students.find((s) => s.id === payload.studentId);
+      const queue = async () => {
+        await queueOfflineMutation({
+          method: 'POST',
+          path: '/api/transport/boarding',
+          body: payload,
+          label: `Boarding: ${studentObj?.name || payload.studentId} (${payload.status})`,
+          category: 'Transport',
+        });
+        const prev = queryClient.getQueryData(queryKey);
+        if (prev) {
+          const entry = {
+            id: `offline-brd-${Date.now()}`,
+            ...payload,
+            studentName: studentObj?.name || payload.studentId,
+            date: new Date().toISOString().slice(0, 10),
+            loggedAt: new Date().toISOString(),
+            offlinePending: true,
+          };
+          updateCache({
+            ...prev,
+            boardingLogs: [entry, ...(prev.boardingLogs || [])],
+          });
+        }
+        return { __queuedOffline: true, studentName: studentObj?.name || payload.studentId };
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return queue();
+      try {
+        return await apiRequest('/api/transport/boarding', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      } catch (err) {
+        if (isNetworkOfflineError(err)) return queue();
+        throw err;
+      }
+    },
     onSuccess: (res) => {
-      updateCache(res.overview);
       setBoardingStudentId('');
       setBoardingStop('');
+      if (res?.__queuedOffline) {
+        showToast(`${res.studentName} boarding saved offline — will sync when connected.`);
+        return;
+      }
+      updateCache(res.overview);
       showToast(`${res.entry?.studentName} marked ${res.entry?.status}.`);
     },
     onError: (err) => showToast(err.message || 'Unable to log boarding.'),
   });
 
   const createAlertMutation = useMutation({
-    mutationFn: (payload) =>
-      apiRequest('/api/transport/alerts', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }),
+    mutationFn: async (payload) => {
+      const queue = async () => {
+        await queueOfflineMutation({
+          method: 'POST',
+          path: '/api/transport/alerts',
+          body: payload,
+          label: `Transport alert: ${String(payload.message || '').slice(0, 32)}`,
+          category: 'Transport',
+        });
+        const prev = queryClient.getQueryData(queryKey);
+        if (prev) {
+          const alert = {
+            id: `offline-alt-${Date.now()}`,
+            ...payload,
+            resolved: false,
+            createdAt: new Date().toISOString(),
+            offlinePending: true,
+          };
+          updateCache({
+            ...prev,
+            alerts: [alert, ...(prev.alerts || [])],
+          });
+        }
+        return { __queuedOffline: true };
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return queue();
+      try {
+        return await apiRequest('/api/transport/alerts', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      } catch (err) {
+        if (isNetworkOfflineError(err)) return queue();
+        throw err;
+      }
+    },
     onSuccess: (res) => {
-      updateCache(res.overview);
       setAlertMessage('');
+      if (res?.__queuedOffline) {
+        showToast('Transport alert saved offline — will send when connected.');
+        return;
+      }
+      updateCache(res.overview);
       showToast('Transport alert sent.');
     },
     onError: (err) => showToast(err.message || 'Unable to send alert.'),
   });
 
   const resolveAlertMutation = useMutation({
-    mutationFn: (alertId) =>
-      apiRequest(`/api/transport/alerts/${encodeURIComponent(alertId)}/resolve`, {
-        method: 'PATCH',
-      }),
+    mutationFn: async (alertId) => {
+      const queue = async () => {
+        await queueOfflineMutation({
+          method: 'PATCH',
+          path: `/api/transport/alerts/${encodeURIComponent(alertId)}/resolve`,
+          label: `Resolve alert (${alertId})`,
+          category: 'Transport',
+          dedupeKey: `transport:alert:resolve:${alertId}`,
+        });
+        const prev = queryClient.getQueryData(queryKey);
+        if (prev?.alerts) {
+          updateCache({
+            ...prev,
+            alerts: prev.alerts.map((a) =>
+              a.id === alertId ? { ...a, resolved: true, offlinePending: true } : a
+            ),
+          });
+        }
+        return { __queuedOffline: true };
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return queue();
+      try {
+        return await apiRequest(`/api/transport/alerts/${encodeURIComponent(alertId)}/resolve`, {
+          method: 'PATCH',
+        });
+      } catch (err) {
+        if (isNetworkOfflineError(err)) return queue();
+        throw err;
+      }
+    },
     onSuccess: (res) => {
+      if (res?.__queuedOffline) {
+        showToast('Alert resolution saved offline — will sync when connected.');
+        return;
+      }
       updateCache(res.overview);
       showToast('Alert resolved.');
     },

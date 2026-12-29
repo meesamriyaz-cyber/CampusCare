@@ -3,6 +3,7 @@ import { getInitials, getSchoolRoleProfiles, NAV_ITEMS_BY_ROLE } from '../data/c
 import { isSchoolModuleActive } from '../data/moduleCatalog';
 import { useCampus } from '../context/CampusContext';
 import { SchoolLogo } from './SchoolLogo';
+import { OfflineSyncBar } from './OfflineSyncBar';
 
 export function AppShell({ children }) {
   const {
@@ -22,6 +23,9 @@ export function AppShell({ children }) {
     triageItems,
     notifications,
     unreadMessagesCount,
+    isOnline,
+    pendingCount,
+    failedMutations,
     logout,
   } = useCampus();
 
@@ -29,6 +33,7 @@ export function AppShell({ children }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [syncDrawerOpen, setSyncDrawerOpen] = useState(false);
   const menuRef = useRef(null);
   const notifRef = useRef(null);
   const desktopBellRef = useRef(null);
@@ -330,6 +335,27 @@ export function AppShell({ children }) {
                     <button
                       type="button"
                       onClick={() => {
+                        setMenuOpen(false);
+                        setSyncDrawerOpen(true);
+                      }}
+                      className="w-full text-left px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high font-body text-body-md cursor-pointer"
+                    >
+                      <span className="flex items-center gap-gutter-sm">
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          {isOnline ? 'cloud_done' : 'cloud_off'}
+                        </span>
+                        <span>Sync queue</span>
+                      </span>
+                      {(pendingCount > 0 || failedMutations.length > 0) && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100 font-mono text-[10px] tabular-nums">
+                          {pendingCount + failedMutations.length}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
                         refreshWorkspace();
                         setMenuOpen(false);
                       }}
@@ -606,6 +632,21 @@ export function AppShell({ children }) {
                       <button
                         type="button"
                         onClick={() => {
+                          setNotifOpen(false);
+                          setSyncDrawerOpen(true);
+                        }}
+                        className="text-left font-body text-label-md text-light-on-surface py-1 flex items-center justify-between"
+                      >
+                        <span>{isOnline ? 'Sync queue' : 'Offline · Sync queue'}</span>
+                        {(pendingCount > 0 || failedMutations.length > 0) && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-mono text-[10px] tabular-nums">
+                            {pendingCount + failedMutations.length}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           refreshWorkspace();
                           setNotifOpen(false);
                         }}
@@ -641,6 +682,11 @@ export function AppShell({ children }) {
           </>
         )}
       </header>
+
+      <OfflineSyncBar
+        externalOpen={syncDrawerOpen ? true : undefined}
+        onExternalClose={() => setSyncDrawerOpen(false)}
+      />
 
       {/* Main Content */}
       <div className="flex-1">{children}</div>

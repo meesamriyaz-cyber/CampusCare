@@ -8,12 +8,14 @@ export function ReconcileTab({ data, onRefresh, apiRequest, showToast }) {
 
   const handleMatch = async (statementId, voucherId) => {
     try {
-      await apiRequest('/api/accounting/reconcile/match', {
+      const res = await apiRequest('/api/accounting/reconcile/match', {
         method: 'POST',
         body: JSON.stringify({ statementId, voucherId }),
       });
-      showToast(voucherId ? 'Bank statement matched to voucher.' : 'Match cleared.');
-      await onRefresh();
+      if (!res?.__queuedOffline) {
+        showToast(voucherId ? 'Bank statement matched to voucher.' : 'Match cleared.');
+        await onRefresh();
+      }
     } catch (err) {
       showToast(err?.message || 'Unable to update reconciliation match.');
     }
