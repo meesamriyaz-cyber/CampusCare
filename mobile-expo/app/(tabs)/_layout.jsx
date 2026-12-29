@@ -1,16 +1,36 @@
 import React from 'react';
+import { View } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMobileCampus } from '../../src/context/MobileCampusContext';
+import OfflineSyncBanner from '../../src/components/OfflineSyncBanner';
 
 export default function TabsLayout() {
-  const { authenticated, role, colors, unreadMessagesCount, transportEnabled } = useMobileCampus();
+  const {
+    authenticated,
+    role,
+    colors,
+    unreadMessagesCount,
+    transportEnabled,
+    isOnline,
+    isSyncing,
+    syncPausedReason,
+    pendingCount,
+    failedMutations,
+  } = useMobileCampus();
   const insets = useSafeAreaInsets();
 
   if (!authenticated) {
     return <Redirect href="/sign-in" />;
   }
+
+  const bannerVisible =
+    !isOnline ||
+    isSyncing ||
+    Boolean(syncPausedReason) ||
+    pendingCount > 0 ||
+    failedMutations.length > 0;
 
   const isStaffRollRole = role === 'admin' || role === 'faculty';
   const showSetupTab = role === 'school_admin';
@@ -40,26 +60,30 @@ export default function TabsLayout() {
           : 'Home';
 
   const bottomInset = Math.max(insets.bottom, 10);
+  const childInsets = bannerVisible ? { ...insets, top: 0 } : insets;
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarStyle: {
-          backgroundColor: colors.tabBar,
-          borderTopColor: colors.border,
-          height: 60 + bottomInset,
-          paddingTop: 8,
-          paddingBottom: bottomInset,
-        },
-        tabBarLabelStyle: {
-          fontSize: 10.5,
-          fontWeight: '600',
-        },
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <OfflineSyncBanner topInset={insets.top} />
+      <SafeAreaInsetsContext.Provider value={childInsets}>
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            tabBarActiveTintColor: colors.primary,
+            tabBarInactiveTintColor: colors.textMuted,
+            tabBarStyle: {
+              backgroundColor: colors.tabBar,
+              borderTopColor: colors.border,
+              height: 60 + bottomInset,
+              paddingTop: 8,
+              paddingBottom: bottomInset,
+            },
+            tabBarLabelStyle: {
+              fontSize: 10.5,
+              fontWeight: '600',
+            },
+          }}
+        >
       <Tabs.Screen
         name="index"
         options={{
@@ -165,6 +189,8 @@ export default function TabsLayout() {
           ),
         }}
       />
-    </Tabs>
+        </Tabs>
+      </SafeAreaInsetsContext.Provider>
+    </View>
   );
 }

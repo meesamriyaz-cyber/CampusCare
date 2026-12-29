@@ -23,6 +23,7 @@ import {
   ConfirmModal,
   EmptyState,
 } from '../../src/components/UI';
+import OfflineSyncBanner from '../../src/components/OfflineSyncBanner';
 import { getInitials } from '../../src/lib/format';
 import {
   buildSchoolPortalUrl,
@@ -52,6 +53,9 @@ export default function MoreScreen() {
     showToast,
     wsConnected,
     lastWsEvent,
+    isOnline,
+    pendingCount,
+    failedMutations,
     aiChatEnabled,
     transportEnabled,
     accountingEnabled,
@@ -84,6 +88,7 @@ export default function MoreScreen() {
   const [activeTab, setActiveTab] = useState('messages');
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [withdrawTarget, setWithdrawTarget] = useState(null);
+  const [syncQueueOpen, setSyncQueueOpen] = useState(false);
 
   // Messaging state
   const [activeConversation, setActiveConversation] = useState(null);
@@ -131,12 +136,17 @@ export default function MoreScreen() {
     }
     const incoming = lastWsEvent.message;
     setThreadMessages((prev) => {
-      const exists = prev.some(
+      const matchIdx = prev.findIndex(
         (m) =>
           (incoming.id && m.id === incoming.id) ||
           (incoming.clientMsgId && m.clientMsgId === incoming.clientMsgId)
       );
-      return exists ? prev : [...prev, incoming];
+      if (matchIdx >= 0) {
+        const next = [...prev];
+        next[matchIdx] = incoming;
+        return next;
+      }
+      return [...prev, incoming];
     });
     if (incoming.senderId !== currentUser?.id) {
       markThreadRead(activeConversation.id);
@@ -276,6 +286,40 @@ export default function MoreScreen() {
           onPress={handleRefresh}
         />
       </View>
+      <Pressable
+        onPress={() => setSyncQueueOpen(true)}
+        style={[
+          styles.syncRow,
+          { backgroundColor: colors.cardLow, borderColor: colors.border },
+        ]}
+      >
+        <Ionicons
+          name={isOnline ? 'cloud-done-outline' : 'cloud-offline-outline'}
+          size={18}
+          color={
+            failedMutations.length > 0
+              ? colors.error
+              : !isOnline || pendingCount > 0
+                ? colors.warning
+                : colors.primary
+          }
+        />
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.itemTitle, { color: colors.text, fontSize: 13.5 }]}>
+            Offline sync queue
+          </Text>
+          <Text style={[styles.metaText, { color: colors.textMuted, fontSize: 11.5 }]}>
+            {failedMutations.length > 0
+              ? `${failedMutations.length} change${failedMutations.length === 1 ? '' : 's'} need review`
+              : pendingCount > 0
+                ? `${pendingCount} pending change${pendingCount === 1 ? '' : 's'} saved locally`
+                : isOnline
+                  ? 'All changes synced'
+                  : 'Offline · saving changes locally'}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+      </Pressable>
       {accountingEnabled && (role === 'admin' || role === 'finance') ? (
         <ActionButton
           label="Open Accounts & GST (Web)"
@@ -329,7 +373,11 @@ export default function MoreScreen() {
               {activeConversation.title || 'Conversation'}
             </Text>
             <Text style={[styles.headerSub, { color: colors.textMuted }]}>
-              {wsConnected ? 'Live connected' : 'Syncing over HTTPS'}
+              {!isOnline
+                ? 'Offline · messages queue locally'
+                : wsConnected
+                  ? 'Live connected'
+                  : 'Syncing over HTTPS'}
             </Text>
           </View>
         </View>
@@ -380,6 +428,23 @@ export default function MoreScreen() {
                     >
                       {msg.body}
                     </Text>
+                    {msg.offlineQueued ? (
+                      <View style={styles.queuedMeta}>
+                        <Ionicons
+                          name="time-outline"
+                          size={11}
+                          color={mine ? 'rgba(255,255,255,0.85)' : colors.warningText}
+                        />
+                        <Text
+                          style={[
+                            styles.queuedMetaText,
+                            { color: mine ? 'rgba(255,255,255,0.85)' : colors.warningText },
+                          ]}
+                        >
+                          Queued offline
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 );
               })
@@ -839,6 +904,11 @@ export default function MoreScreen() {
           }
         }}
       />
+      <OfflineSyncBanner
+        modalOnly
+        externalOpen={syncQueueOpen}
+        onExternalClose={() => setSyncQueueOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -973,5 +1043,25 @@ const styles = StyleSheet.create({
   errBox: {
     padding: 10,
     borderRadius: 10,
+  },
+  syncRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  queuedMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+    alignSelf: 'flex-end',
+  },
+  queuedMetaText: {
+    fontSize: 10.5,
+    fontWeight: '600',
   },
 });

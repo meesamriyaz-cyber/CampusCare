@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, useColorScheme } from 'react-native';
 import {
   AI_CHAT_ENV_ENABLED,
+  API_BASE_URL,
   buildWsUrl,
   PAYMENTS_ENV_ENABLED,
   TRANSPORT_ENV_ENABLED,
@@ -10,6 +11,19 @@ import { apiRequest } from '../lib/api';
 import { isMobileModuleActive } from '../lib/modules';
 import { startMobileRazorpayPayment } from '../lib/payments';
 import { getTodayIsoDate } from '../lib/format';
+import {
+  buildScopeKey,
+  enqueueOutboxMutation,
+  getAllOutboxItems,
+  getOfflineCache,
+  getOutboxItems,
+  isNetworkOfflineError,
+  probeBackendReachable,
+  removeOutboxMutation,
+  replayScopedOutbox,
+  setOfflineCache,
+  updateOutboxMutation,
+} from '../lib/offlineStore';
 import {
   clearSessionToken,
   readSchoolBranding,
@@ -26,6 +40,7 @@ import {
 import { getColors } from '../theme';
 
 const MobileCampusContext = createContext(null);
+const LAST_USER_CACHE_KEY = 'lastSessionUser';
 
 export function MobileCampusProvider({ children }) {
   const systemScheme = useColorScheme();
@@ -54,32 +69,119 @@ export function MobileCampusProvider({ children }) {
   const [transportData, setTransportData] = useState(null);
   const [transportLoading, setTransportLoading] = useState(false);
 
+  // Offline & automatic sync state
+  const [isOnline, setIsOnline] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
+  const [syncPausedReason, setSyncPausedReason] = useState('');
+  const [outboxItems, setOutboxItems] = useState([]);
+  const [devicePendingCount, setDevicePendingCount] = useState(0);
+
   const tokenRef = useRef('');
+  const currentUserRef = useRef(null);
+  const snapshotRef = useRef(null);
+  const transportRef = useRef(null);
+  const conversationsRef = useRef([]);
+  const contactsRef = useRef([]);
+  const activeScopeKeyRef = useRef('');
+  const syncingRef = useRef(false);
   const toastTimerRef = useRef(null);
   const wsRef = useRef(null);
   const wsSeqRef = useRef(0);
+  const hasBootedRef = useRef(false);
+
+  const activeScopeKey = useMemo(() => {
+    const user = currentUser;
+    if (!user?.id || !user?.schoolId) return '';
+    return buildScopeKey(user.schoolId, user.id, user.role);
+  }, [currentUser]);
+
+  activeScopeKeyRef.current = activeScopeKey;
+  currentUserRef.current = currentUser;
+  snapshotRef.current = snapshot;
+  transportRef.current = transportData;
+  conversationsRef.current = conversations;
+  contactsRef.current = contacts;
 
   const showToast = useCallback((message) => {
     setToast(String(message || ''));
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(''), 3200);
+    toastTimerRef.current = setTimeout(() => setToast(''), 3400);
+  }, []);
+
+  const refreshOutboxState = useCallback(async (scopeOverride) => {
+    const targetScope =
+      scopeOverride !== undefined ? scopeOverride : activeScopeKeyRef.current;
+    const all = await getAllOutboxItems();
+    setDevicePendingCount(all.filter((i) => i.status === 'pending').length);
+    if (targetScope) {
+      setOutboxItems(all.filter((i) => i.scopeKey === targetScope));
+    } else {
+      setOutboxItems([]);
+    }
+  }, []);
+
+  const persistSnapshot = useCallback(async (nextSnap, scopeOverride) => {
+    if (!nextSnap || typeof nextSnap !== 'object') return;
+    setSnapshot(nextSnap);
+    snapshotRef.current = nextSnap;
+    const user = nextSnap.currentUser || currentUserRef.current;
+    const scope =
+      scopeOverride ||
+      (user?.id && (nextSnap.school?.id || user.schoolId)
+        ? buildScopeKey(nextSnap.school?.id || user.schoolId, user.id, user.role)
+        : activeScopeKeyRef.current);
+    if (scope) {
+      await setOfflineCache(`workspace:${scope}`, nextSnap);
+    }
+  }, []);
+
+  const persistTransport = useCallback(async (nextTransport, scopeOverride) => {
+    if (!nextTransport || typeof nextTransport !== 'object') return;
+    setTransportData(nextTransport);
+    transportRef.current = nextTransport;
+    const scope = scopeOverride || activeScopeKeyRef.current;
+    if (scope) {
+      await setOfflineCache(`transport:${scope}`, nextTransport);
+    }
   }, []);
 
   const loadSchools = useCallback(async () => {
-    const res = await apiRequest('/api/schools');
-    const list = Array.isArray(res?.schools) ? res.schools : [];
-    setSchools(list);
-    return list;
+    try {
+      const res = await apiRequest('/api/schools');
+      const list = Array.isArray(res?.schools) ? res.schools : [];
+      setIsOnline(true);
+      setSchools(list);
+      await setOfflineCache('schools', list);
+      return list;
+    } catch (err) {
+      if (isNetworkOfflineError(err)) {
+        setIsOnline(false);
+        const cached = await getOfflineCache('schools');
+        if (Array.isArray(cached) && cached.length > 0) {
+          setSchools(cached);
+          return cached;
+        }
+      }
+      throw err;
+    }
   }, []);
 
   const refreshWorkspace = useCallback(
-    async (activeToken = tokenRef.current) => {
+    async (activeToken = tokenRef.current, scopeOverride = '') => {
       if (!activeToken) return null;
+      const scope = scopeOverride || activeScopeKeyRef.current;
       setRefreshing(true);
       try {
         const snap = await apiRequest('/api/workspace', { token: activeToken });
-        setSnapshot(snap);
-        if (snap?.currentUser) setCurrentUser(snap.currentUser);
+        setIsOnline(true);
+        setLastSyncedAt(new Date().toISOString());
+        if (snap?.currentUser) {
+          setCurrentUser(snap.currentUser);
+          currentUserRef.current = snap.currentUser;
+          await setOfflineCache(LAST_USER_CACHE_KEY, snap.currentUser);
+        }
+        await persistSnapshot(snap, scope);
         return snap;
       } catch (err) {
         if (err?.status === 401) {
@@ -87,7 +189,18 @@ export function MobileCampusProvider({ children }) {
           setToken('');
           setCurrentUser(null);
           setSnapshot(null);
+          setSyncPausedReason('session-expired');
           await clearSessionToken();
+        } else if (isNetworkOfflineError(err)) {
+          setIsOnline(false);
+          if (scope) {
+            const cached = await getOfflineCache(`workspace:${scope}`);
+            if (cached) {
+              setSnapshot(cached);
+              snapshotRef.current = cached;
+              return cached;
+            }
+          }
         } else {
           showToast(err?.message || 'Unable to sync school workspace.');
         }
@@ -96,53 +209,199 @@ export function MobileCampusProvider({ children }) {
         setRefreshing(false);
       }
     },
-    [showToast]
+    [persistSnapshot, showToast]
   );
 
-  const refreshConversations = useCallback(async (activeToken = tokenRef.current) => {
-    if (!activeToken) return;
-    try {
-      const [convRes, contactRes] = await Promise.all([
-        apiRequest('/api/messages/conversations', { token: activeToken }),
-        apiRequest('/api/messages/contacts', { token: activeToken }),
-      ]);
-      setConversations(Array.isArray(convRes?.conversations) ? convRes.conversations : []);
-      setContacts(Array.isArray(contactRes?.contacts) ? contactRes.contacts : []);
-    } catch {
-      // keep existing conversations on transient error
-    }
-  }, []);
-
-  const refreshTransport = useCallback(async (activeToken = tokenRef.current) => {
-    if (!activeToken) return null;
-    setTransportLoading(true);
-    try {
-      const data = await apiRequest('/api/transport/overview', { token: activeToken });
-      setTransportData(data);
-      return data;
-    } catch (err) {
-      if (err?.status === 403 || err?.status === 404) {
-        setTransportData(null);
+  const refreshConversations = useCallback(
+    async (activeToken = tokenRef.current, scopeOverride = '') => {
+      if (!activeToken) return;
+      const scope = scopeOverride || activeScopeKeyRef.current;
+      try {
+        const [convRes, contactRes] = await Promise.all([
+          apiRequest('/api/messages/conversations', { token: activeToken }),
+          apiRequest('/api/messages/contacts', { token: activeToken }),
+        ]);
+        const nextConvs = Array.isArray(convRes?.conversations) ? convRes.conversations : [];
+        const nextContacts = Array.isArray(contactRes?.contacts) ? contactRes.contacts : [];
+        setConversations(nextConvs);
+        setContacts(nextContacts);
+        setIsOnline(true);
+        if (scope) {
+          await Promise.all([
+            setOfflineCache(`conversations:${scope}`, nextConvs),
+            setOfflineCache(`contacts:${scope}`, nextContacts),
+          ]);
+        }
+      } catch (err) {
+        if (isNetworkOfflineError(err)) {
+          setIsOnline(false);
+          if (scope) {
+            const [cachedConvs, cachedContacts] = await Promise.all([
+              getOfflineCache(`conversations:${scope}`),
+              getOfflineCache(`contacts:${scope}`),
+            ]);
+            if (Array.isArray(cachedConvs)) setConversations(cachedConvs);
+            if (Array.isArray(cachedContacts)) setContacts(cachedContacts);
+          }
+        }
       }
-      return null;
-    } finally {
-      setTransportLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
-  // Boot session from encrypted SecureStore + fetch school list & module statuses
+  const refreshTransport = useCallback(
+    async (activeToken = tokenRef.current, scopeOverride = '') => {
+      if (!activeToken) return null;
+      const scope = scopeOverride || activeScopeKeyRef.current;
+      setTransportLoading(true);
+      try {
+        const data = await apiRequest('/api/transport/overview', { token: activeToken });
+        setIsOnline(true);
+        await persistTransport(data, scope);
+        return data;
+      } catch (err) {
+        if (err?.status === 403 || err?.status === 404) {
+          setTransportData(null);
+        } else if (isNetworkOfflineError(err)) {
+          setIsOnline(false);
+          if (scope) {
+            const cached = await getOfflineCache(`transport:${scope}`);
+            if (cached) {
+              setTransportData(cached);
+              transportRef.current = cached;
+              return cached;
+            }
+          }
+        }
+        return null;
+      } finally {
+        setTransportLoading(false);
+      }
+    },
+    [persistTransport]
+  );
+
+  // Automatic FIFO replay of queued offline mutations strictly for the signed-in account
+  const syncPendingMutations = useCallback(
+    async ({ skipProbe = false, manual = false } = {}) => {
+      const activeToken = tokenRef.current;
+      const user = currentUserRef.current;
+      const scope = activeScopeKeyRef.current;
+      if (syncingRef.current || !activeToken || !user?.id || !scope) {
+        return { syncedCount: 0, failedCount: 0, stoppedOffline: false, authExpired: false };
+      }
+
+      const currentScoped = await getOutboxItems(scope);
+      const pendingBefore = currentScoped.filter((i) => i.status === 'pending').length;
+
+      if (pendingBefore === 0 && !manual) {
+        await refreshOutboxState(scope);
+        return { syncedCount: 0, failedCount: 0, stoppedOffline: false, authExpired: false };
+      }
+
+      if (!skipProbe) {
+        const reachable = await probeBackendReachable(`${API_BASE_URL}/api/health`);
+        if (!reachable) {
+          setIsOnline(false);
+          if (manual) {
+            showToast('Still offline. Changes remain safely saved on this device.');
+          }
+          return { syncedCount: 0, failedCount: 0, stoppedOffline: true, authExpired: false };
+        }
+        setIsOnline(true);
+      }
+
+      if (pendingBefore === 0) {
+        await Promise.all([
+          refreshWorkspace(activeToken, scope),
+          refreshConversations(activeToken, scope),
+        ]);
+        if (manual) showToast('Everything is already up to date.');
+        return { syncedCount: 0, failedCount: 0, stoppedOffline: false, authExpired: false };
+      }
+
+      syncingRef.current = true;
+      setIsSyncing(true);
+      setSyncPausedReason('');
+      try {
+        const result = await replayScopedOutbox({
+          scopeKey: scope,
+          executeRequest: (path, options) =>
+            apiRequest(path, { ...options, token: tokenRef.current }),
+          onSnapshot: (snap) => {
+            persistSnapshot(snap, scope);
+          },
+          onTransportOverview: (overview) => {
+            persistTransport(overview, scope);
+          },
+          onOfflineDetected: () => setIsOnline(false),
+          onAuthExpired: () => {
+            setSyncPausedReason('session-expired');
+            showToast('Session expired — sign in again to sync queued changes.');
+          },
+          onProgress: (remaining) => {
+            setOutboxItems(remaining);
+          },
+        });
+
+        await refreshOutboxState(scope);
+
+        if (result.syncedCount > 0) {
+          setLastSyncedAt(new Date().toISOString());
+          await Promise.all([
+            refreshWorkspace(tokenRef.current, scope),
+            refreshConversations(tokenRef.current, scope),
+            refreshTransport(tokenRef.current, scope),
+          ]);
+          const suffix =
+            result.failedCount > 0 ? ` ${result.failedCount} change(s) need review.` : '';
+          showToast(
+            `Synced ${result.syncedCount} offline change${result.syncedCount === 1 ? '' : 's'}.${suffix}`
+          );
+        } else if (result.failedCount > 0) {
+          showToast(
+            `${result.failedCount} queued change${result.failedCount === 1 ? '' : 's'} need attention.`
+          );
+        } else if (result.stoppedOffline && manual) {
+          showToast('Connection lost mid-sync. Remaining changes will retry automatically.');
+        }
+
+        return result;
+      } finally {
+        syncingRef.current = false;
+        setIsSyncing(false);
+      }
+    },
+    [persistSnapshot, persistTransport, refreshConversations, refreshOutboxState, refreshTransport, refreshWorkspace, showToast]
+  );
+
+  // Boot session from encrypted SecureStore + AsyncStorage offline cache
   useEffect(() => {
+    if (hasBootedRef.current) return undefined;
+    hasBootedRef.current = true;
     let active = true;
+
     (async () => {
       try {
-        const [savedTheme, savedSlug, savedProfile, savedBranding, savedToken] = await Promise.all([
+        const [
+          savedTheme,
+          savedSlug,
+          savedProfile,
+          savedBranding,
+          savedToken,
+          savedLastUser,
+          savedModStatus,
+        ] = await Promise.all([
           readThemePref(),
           readSchoolSlug(),
           readSchoolProfile(),
           readSchoolBranding(),
           readSessionToken(),
+          getOfflineCache(LAST_USER_CACHE_KEY),
+          getOfflineCache('moduleStatus'),
         ]);
         if (!active) return;
+
         setThemePref(savedTheme || 'system');
         if (savedSlug) {
           setSelectedSchoolSlug(savedSlug);
@@ -157,6 +416,20 @@ export function MobileCampusProvider({ children }) {
         } else if (savedProfile?.branding) {
           setCachedBranding(savedProfile.branding);
         }
+
+        if (savedModStatus && typeof savedModStatus === 'object') {
+          if (typeof savedModStatus.aiChat === 'boolean') {
+            setAiChatServerEnabled(savedModStatus.aiChat);
+          }
+          if (typeof savedModStatus.payments === 'boolean') {
+            setPaymentsServerEnabled(savedModStatus.payments);
+          }
+          if (typeof savedModStatus.transport === 'boolean') {
+            setTransportServerEnabled(savedModStatus.transport);
+          }
+        }
+
+        await refreshOutboxState('');
 
         const schoolList = await loadSchools().catch(() => []);
         if (!active) return;
@@ -185,65 +458,130 @@ export function MobileCampusProvider({ children }) {
           }
         }
 
+        // Refresh module availability statuses without wiping cached values on network error
+        const nextStatus = {
+          aiChat: savedModStatus?.aiChat ?? AI_CHAT_ENV_ENABLED,
+          payments: savedModStatus?.payments ?? PAYMENTS_ENV_ENABLED,
+          transport: savedModStatus?.transport ?? TRANSPORT_ENV_ENABLED,
+        };
+        const statusChecks = [];
         if (AI_CHAT_ENV_ENABLED) {
-          apiRequest('/api/chat/status')
-            .then((data) => {
-              if (active && typeof data?.enabled === 'boolean') {
-                setAiChatServerEnabled(data.enabled);
-              }
-            })
-            .catch(() => {});
+          statusChecks.push(
+            apiRequest('/api/chat/status')
+              .then((data) => {
+                if (typeof data?.enabled === 'boolean') {
+                  nextStatus.aiChat = data.enabled;
+                  if (active) setAiChatServerEnabled(data.enabled);
+                }
+              })
+              .catch(() => {})
+          );
         } else {
+          nextStatus.aiChat = false;
           setAiChatServerEnabled(false);
         }
-
         if (PAYMENTS_ENV_ENABLED) {
-          apiRequest('/api/payments/status')
-            .then((data) => {
-              if (active && typeof data?.enabled === 'boolean') {
-                setPaymentsServerEnabled(data.enabled);
-              }
-            })
-            .catch(() => {});
+          statusChecks.push(
+            apiRequest('/api/payments/status')
+              .then((data) => {
+                if (typeof data?.enabled === 'boolean') {
+                  nextStatus.payments = data.enabled;
+                  if (active) setPaymentsServerEnabled(data.enabled);
+                }
+              })
+              .catch(() => {})
+          );
         } else {
+          nextStatus.payments = false;
           setPaymentsServerEnabled(false);
         }
-
         if (TRANSPORT_ENV_ENABLED) {
-          apiRequest('/api/transport/status')
-            .then((data) => {
-              if (active && typeof data?.enabled === 'boolean') {
-                setTransportServerEnabled(data.enabled);
-              }
-            })
-            .catch(() => {
-              if (active) setTransportServerEnabled(false);
-            });
+          statusChecks.push(
+            apiRequest('/api/transport/status')
+              .then((data) => {
+                if (typeof data?.enabled === 'boolean') {
+                  nextStatus.transport = data.enabled;
+                  if (active) setTransportServerEnabled(data.enabled);
+                }
+              })
+              .catch(() => {
+                // Keep cached/default value on network error so Fleet tab doesn't disappear offline
+              })
+          );
         } else {
+          nextStatus.transport = false;
           setTransportServerEnabled(false);
         }
+        Promise.all(statusChecks).then(() => {
+          setOfflineCache('moduleStatus', nextStatus).catch(() => {});
+        });
 
         if (savedToken) {
           try {
             const me = await apiRequest('/api/me', { token: savedToken });
             if (active && me?.authenticated && me?.user && me.user.role !== 'saas_admin') {
+              const scope = buildScopeKey(me.user.schoolId, me.user.id, me.user.role);
+              setIsOnline(true);
               tokenRef.current = savedToken;
+              currentUserRef.current = me.user;
+              activeScopeKeyRef.current = scope;
               setToken(savedToken);
               setCurrentUser(me.user);
+              await setOfflineCache(LAST_USER_CACHE_KEY, me.user);
               if (me.user.schoolId) {
                 setSelectedSchoolSlug(me.user.schoolId);
                 setSchoolLocked(true);
                 await saveSchoolSlug(me.user.schoolId);
               }
+              await refreshOutboxState(scope);
+              // Drain any queued offline changes BEFORE pulling fresh snapshot so nothing is overwritten!
+              await syncPendingMutations({ skipProbe: true, manual: false });
               await Promise.all([
-                refreshWorkspace(savedToken),
-                refreshConversations(savedToken),
+                refreshWorkspace(savedToken, scope),
+                refreshConversations(savedToken, scope),
+                refreshTransport(savedToken, scope),
               ]);
             } else {
               await clearSessionToken();
             }
-          } catch {
-            await clearSessionToken();
+          } catch (err) {
+            if (err?.status === 401) {
+              await clearSessionToken();
+            } else if (isNetworkOfflineError(err) && savedLastUser?.id && savedLastUser?.schoolId) {
+              // Cold start completely offline: restore cached session & workspace seamlessly!
+              const scope = buildScopeKey(
+                savedLastUser.schoolId,
+                savedLastUser.id,
+                savedLastUser.role
+              );
+              const [cachedSnap, cachedConvs, cachedContacts, cachedTransport] = await Promise.all([
+                getOfflineCache(`workspace:${scope}`),
+                getOfflineCache(`conversations:${scope}`),
+                getOfflineCache(`contacts:${scope}`),
+                getOfflineCache(`transport:${scope}`),
+              ]);
+              if (active && cachedSnap) {
+                setIsOnline(false);
+                tokenRef.current = savedToken;
+                currentUserRef.current = savedLastUser;
+                activeScopeKeyRef.current = scope;
+                setToken(savedToken);
+                setCurrentUser(savedLastUser);
+                setSnapshot(cachedSnap);
+                snapshotRef.current = cachedSnap;
+                if (Array.isArray(cachedConvs)) setConversations(cachedConvs);
+                if (Array.isArray(cachedContacts)) setContacts(cachedContacts);
+                if (cachedTransport) {
+                  setTransportData(cachedTransport);
+                  transportRef.current = cachedTransport;
+                }
+                if (savedLastUser.schoolId) {
+                  setSelectedSchoolSlug(savedLastUser.schoolId);
+                  setSchoolLocked(true);
+                }
+                await refreshOutboxState(scope);
+              }
+            }
           }
         }
       } finally {
@@ -255,9 +593,43 @@ export function MobileCampusProvider({ children }) {
       active = false;
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [loadSchools, refreshConversations, refreshWorkspace]);
+  }, [loadSchools, refreshConversations, refreshOutboxState, refreshTransport, refreshWorkspace, syncPendingMutations]);
 
-  // Tenant-isolated WebSocket connection for real-time messaging
+  // Automatic sync on app foreground (AppState -> active)
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && tokenRef.current) {
+        syncPendingMutations({ skipProbe: false, manual: false });
+      }
+    });
+    return () => {
+      sub?.remove?.();
+    };
+  }, [syncPendingMutations]);
+
+  const pendingCount = outboxItems.filter((i) => i.status === 'pending').length;
+  const failedMutations = outboxItems.filter((i) => i.status === 'failed');
+
+  // Automatic health-probe + sync loop while offline or while queued mutations remain
+  useEffect(() => {
+    if (!token || (!pendingCount && isOnline)) return undefined;
+    const timer = setInterval(async () => {
+      const reachable = await probeBackendReachable(`${API_BASE_URL}/api/health`);
+      if (reachable) {
+        setIsOnline(true);
+        const result = await syncPendingMutations({ skipProbe: true, manual: false });
+        if (result.syncedCount === 0 && pendingCount === 0) {
+          refreshWorkspace(tokenRef.current, activeScopeKeyRef.current);
+          refreshConversations(tokenRef.current, activeScopeKeyRef.current);
+        }
+      } else {
+        setIsOnline(false);
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [isOnline, pendingCount, refreshConversations, refreshWorkspace, syncPendingMutations, token]);
+
+  // Tenant-isolated WebSocket connection for real-time messaging + instant reconnect sync
   useEffect(() => {
     if (!token || !currentUser?.id) {
       setWsConnected(false);
@@ -290,6 +662,8 @@ export function MobileCampusProvider({ children }) {
             const payload = JSON.parse(event.data);
             if (payload?.type === 'auth:ok') {
               setWsConnected(true);
+              setIsOnline(true);
+              syncPendingMutations({ skipProbe: true, manual: false });
             } else if (
               payload?.type === 'message:created' ||
               payload?.type === 'conversation:read'
@@ -337,7 +711,7 @@ export function MobileCampusProvider({ children }) {
         wsRef.current = null;
       }
     };
-  }, [currentUser?.id, refreshConversations, refreshTransport, refreshWorkspace, token]);
+  }, [currentUser?.id, refreshConversations, refreshTransport, refreshWorkspace, syncPendingMutations, token]);
 
   const toggleDarkMode = useCallback(async () => {
     const next = darkMode ? 'light' : 'dark';
@@ -379,22 +753,31 @@ export function MobileCampusProvider({ children }) {
           wsRef.current.close();
           wsRef.current = null;
         }
+        setIsOnline(true);
+        setSyncPausedReason('');
         setSnapshot(null);
+        snapshotRef.current = null;
         setConversations([]);
         setContacts([]);
         setTransportData(null);
+        transportRef.current = null;
         setWsConnected(false);
         setLastWsEvent(null);
+
+        const cleanSchoolId = String(res.schoolId || '').trim().toLowerCase();
+        const scope = buildScopeKey(cleanSchoolId, res.user.id, res.user.role);
         tokenRef.current = res.token;
+        currentUserRef.current = res.user;
+        activeScopeKeyRef.current = scope;
         setToken(res.token);
         setCurrentUser(res.user);
-        const cleanSchoolId = String(res.schoolId || '').trim().toLowerCase();
         setSelectedSchoolSlug(cleanSchoolId);
         setSchoolLocked(Boolean(cleanSchoolId));
         const matchedSchool = schools.find((s) => s.id === cleanSchoolId);
         const persistOps = [
           saveSessionToken(res.token),
           saveSchoolSlug(cleanSchoolId),
+          setOfflineCache(LAST_USER_CACHE_KEY, res.user),
         ];
         if (matchedSchool) {
           setCachedSchool(matchedSchool);
@@ -405,55 +788,182 @@ export function MobileCampusProvider({ children }) {
           }
         }
         await Promise.all(persistOps);
+        await refreshOutboxState(scope);
+        // Replay any previously queued items for this user before refreshing live data
+        await syncPendingMutations({ skipProbe: true, manual: false });
         await Promise.all([
-          refreshWorkspace(res.token),
-          refreshConversations(res.token),
+          refreshWorkspace(res.token, scope),
+          refreshConversations(res.token, scope),
+          refreshTransport(res.token, scope),
         ]);
         return res;
       } finally {
         setBusy(false);
       }
     },
-    [refreshConversations, refreshWorkspace, schools]
+    [refreshConversations, refreshOutboxState, refreshTransport, refreshWorkspace, schools, syncPendingMutations]
   );
 
   const logout = useCallback(async () => {
+    const savedPending = outboxItems.filter((i) => i.status === 'pending').length;
     tokenRef.current = '';
+    currentUserRef.current = null;
+    activeScopeKeyRef.current = '';
     setToken('');
     setCurrentUser(null);
     setSnapshot(null);
+    snapshotRef.current = null;
     setConversations([]);
     setContacts([]);
     setTransportData(null);
+    transportRef.current = null;
     setWsConnected(false);
     setLastWsEvent(null);
+    setSyncPausedReason('');
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
     }
     await clearSessionToken();
-  }, []);
+    await refreshOutboxState('');
+    if (savedPending > 0) {
+      showToast(
+        `Signed out. ${savedPending} offline change${savedPending === 1 ? '' : 's'} remain saved for your next sign-in.`
+      );
+    }
+  }, [outboxItems, refreshOutboxState, showToast]);
+
+  const retryFailedMutation = useCallback(
+    async (id) => {
+      await updateOutboxMutation(id, { status: 'pending', lastError: '' });
+      await refreshOutboxState(activeScopeKeyRef.current);
+      await syncPendingMutations({ skipProbe: false, manual: true });
+    },
+    [refreshOutboxState, syncPendingMutations]
+  );
+
+  const retryAllFailedMutations = useCallback(async () => {
+    const scope = activeScopeKeyRef.current;
+    const failed = (await getOutboxItems(scope)).filter((i) => i.status === 'failed');
+    if (failed.length === 0) return;
+    await Promise.all(
+      failed.map((item) => updateOutboxMutation(item.id, { status: 'pending', lastError: '' }))
+    );
+    await refreshOutboxState(scope);
+    await syncPendingMutations({ skipProbe: false, manual: true });
+  }, [refreshOutboxState, syncPendingMutations]);
+
+  const discardQueuedMutation = useCallback(
+    async (id) => {
+      await removeOutboxMutation(id);
+      await refreshOutboxState(activeScopeKeyRef.current);
+      if (tokenRef.current && isOnline) {
+        refreshWorkspace(tokenRef.current, activeScopeKeyRef.current);
+      }
+      showToast('Queued change discarded.');
+    },
+    [isOnline, refreshOutboxState, refreshWorkspace, showToast]
+  );
 
   const runMutation = useCallback(
     async (fn, successMsg = '') => {
       setBusy(true);
       try {
         const res = await fn();
+        setIsOnline(true);
         if (res && res.snapshot) {
-          setSnapshot(res.snapshot);
+          await persistSnapshot(res.snapshot);
         } else if (res && (res.school || res.students)) {
-          setSnapshot(res);
+          await persistSnapshot(res);
         }
         if (successMsg) showToast(successMsg);
         return res;
       } catch (err) {
+        if (isNetworkOfflineError(err)) setIsOnline(false);
         showToast(err?.message || 'Action failed. Please try again.');
         throw err;
       } finally {
         setBusy(false);
       }
     },
-    [showToast]
+    [persistSnapshot, showToast]
+  );
+
+  // Offline-first mutation runner: saves locally & queues in FIFO outbox when offline
+  const runOfflineMutation = useCallback(
+    async ({
+      path,
+      method = 'POST',
+      body,
+      label,
+      category = 'Workspace',
+      dedupeKey = '',
+      successMsg = '',
+      applyOptimistic,
+      applyOptimisticTransport,
+    }) => {
+      setBusy(true);
+      const scope = activeScopeKeyRef.current;
+      const user = currentUserRef.current;
+
+      const queueLocally = async () => {
+        if (!scope || !user?.id) {
+          throw new Error('Sign in required to save changes offline.');
+        }
+        const item = await enqueueOutboxMutation({
+          scopeKey: scope,
+          schoolId: user.schoolId,
+          userId: user.id,
+          role: user.role,
+          method,
+          path,
+          body,
+          label: label || 'Queued update',
+          category,
+          dedupeKey,
+        });
+        if (typeof applyOptimistic === 'function' && snapshotRef.current) {
+          const nextSnap = applyOptimistic(snapshotRef.current);
+          if (nextSnap) await persistSnapshot(nextSnap, scope);
+        }
+        if (typeof applyOptimisticTransport === 'function' && transportRef.current) {
+          const nextTrans = applyOptimisticTransport(transportRef.current);
+          if (nextTrans) await persistTransport(nextTrans, scope);
+        }
+        await refreshOutboxState(scope);
+        showToast(`${label || 'Change'} saved offline — will sync when connected.`);
+        return { __queuedOffline: true, item };
+      };
+
+      try {
+        const res = await apiRequest(path, {
+          method,
+          token: tokenRef.current,
+          body,
+        });
+        setIsOnline(true);
+        if (res?.snapshot) {
+          await persistSnapshot(res.snapshot, scope);
+        } else if (res?.school && res?.students) {
+          await persistSnapshot(res, scope);
+        }
+        if (res?.overview) {
+          await persistTransport(res.overview, scope);
+        }
+        if (successMsg) showToast(successMsg);
+        return res;
+      } catch (err) {
+        if (isNetworkOfflineError(err)) {
+          setIsOnline(false);
+          return queueLocally();
+        }
+        showToast(err?.message || 'Action failed. Please try again.');
+        throw err;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [persistSnapshot, persistTransport, refreshOutboxState, showToast]
   );
 
   const role = currentUser?.role || '';
@@ -470,7 +980,6 @@ export function MobileCampusProvider({ children }) {
   const cachedBrandSigRef = useRef('');
   useEffect(() => {
     if (!activeSchool?.id) return;
-    // Only cache live server data (snapshot or /api/schools), not the cached fallback itself
     const isLiveSource =
       snapshot?.school?.id === activeSchool.id ||
       schools.some((s) => s.id === activeSchool.id);
@@ -523,6 +1032,18 @@ export function MobileCampusProvider({ children }) {
     showToast,
     wsConnected,
     lastWsEvent,
+    isOnline,
+    isSyncing,
+    lastSyncedAt,
+    syncPausedReason,
+    outboxItems,
+    pendingCount,
+    devicePendingCount,
+    failedMutations,
+    syncNow: () => syncPendingMutations({ skipProbe: false, manual: true }),
+    retryFailedMutation,
+    retryAllFailedMutations,
+    discardQueuedMutation,
     aiChatServerEnabled,
     aiChatEnabled:
       aiChatServerEnabled && (!activeSchool || isMobileModuleActive(activeSchool, 'aiChat')),
@@ -564,286 +1085,516 @@ export function MobileCampusProvider({ children }) {
     refreshTransport,
     createTransportBus: (payload) =>
       runMutation(async () => {
+        if (!isOnline) throw new Error('Adding a bus route requires an internet connection.');
         const res = await apiRequest('/api/transport/buses', {
           method: 'POST',
           token: tokenRef.current,
           body: payload,
         });
-        if (res?.overview) setTransportData(res.overview);
+        if (res?.overview) await persistTransport(res.overview);
         return res;
       }, 'Bus route added.'),
     updateTransportBus: (busId, payload) =>
       runMutation(async () => {
+        if (!isOnline) throw new Error('Updating a bus route requires an internet connection.');
         const res = await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}`, {
           method: 'PATCH',
           token: tokenRef.current,
           body: payload,
         });
-        if (res?.overview) setTransportData(res.overview);
+        if (res?.overview) await persistTransport(res.overview);
         return res;
       }, 'Bus route updated.'),
     deleteTransportBus: (busId) =>
       runMutation(async () => {
+        if (!isOnline) throw new Error('Removing a bus route requires an internet connection.');
         const res = await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}`, {
           method: 'DELETE',
           token: tokenRef.current,
         });
-        if (res?.overview) setTransportData(res.overview);
+        if (res?.overview) await persistTransport(res.overview);
         return res;
       }, 'Bus route removed.'),
     advanceTransportBus: (busId) =>
-      runMutation(async () => {
-        const res = await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}/advance`, {
-          method: 'POST',
-          token: tokenRef.current,
-        });
-        if (res?.overview) setTransportData(res.overview);
-        return res;
-      }, 'Bus moved to next stop.'),
-    pingTransportBus: (busId, payload) =>
-      runMutation(async () => {
-        const res = await apiRequest(`/api/transport/buses/${encodeURIComponent(busId)}/ping`, {
-          method: 'POST',
-          token: tokenRef.current,
-          body: payload,
-        });
-        if (res?.overview) setTransportData(res.overview);
-        return res;
-      }, 'Live GPS ping saved.'),
-    recordTransportBoarding: (payload) =>
-      runMutation(async () => {
-        const res = await apiRequest('/api/transport/boarding', {
-          method: 'POST',
-          token: tokenRef.current,
-          body: payload,
-        });
-        if (res?.overview) setTransportData(res.overview);
-        return res;
-      }, 'Boarding entry recorded.'),
-    createTransportAlert: (payload) =>
-      runMutation(async () => {
-        const res = await apiRequest('/api/transport/alerts', {
-          method: 'POST',
-          token: tokenRef.current,
-          body: payload,
-        });
-        if (res?.overview) setTransportData(res.overview);
-        return res;
-      }, 'Route alert posted.'),
-    resolveTransportAlert: (alertId) =>
-      runMutation(async () => {
-        const res = await apiRequest(`/api/transport/alerts/${encodeURIComponent(alertId)}/resolve`, {
-          method: 'PATCH',
-          token: tokenRef.current,
-        });
-        if (res?.overview) setTransportData(res.overview);
-        return res;
-      }, 'Alert resolved.'),
-    setRollStatus: (studentId, status, date, section) =>
-      runMutation(() =>
-        apiRequest(`/api/roll/${encodeURIComponent(studentId)}`, {
-          method: 'PATCH',
-          token: tokenRef.current,
-          body: { status, date, section },
-        })
-      ),
-    markAllPresent: (section, date) =>
-      runMutation(
-        () =>
-          apiRequest('/api/roll/mark-all-present', {
-            method: 'POST',
-            token: tokenRef.current,
-            body: { section, date },
-          }),
-        'Marked class scholars present.'
-      ),
-    submitRoll: (section, date) =>
-      runMutation(
-        () =>
-          apiRequest('/api/roll/submit', {
-            method: 'POST',
-            token: tokenRef.current,
-            body: { section, date },
-          }),
-        'Morning attendance roll submitted.'
-      ),
-    submitInvoiceUtr: (invoiceId, paymentRef) =>
-      runMutation(
-        () =>
-          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/submit-utr`, {
-            method: 'POST',
-            token: tokenRef.current,
-            body: { paymentRef },
-          }),
-        'UTR reference submitted for verification.'
-      ),
-    markInvoicePaid: (invoiceId, paymentMode = 'UPI') =>
-      runMutation(
-        () =>
-          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/pay`, {
-            method: 'POST',
-            token: tokenRef.current,
-            body: { paymentMode },
-          }),
-        'Payment recorded.'
-      ),
-    createInvoice: (payload) =>
-      runMutation(
-        () =>
-          apiRequest('/api/invoices', {
-            method: 'POST',
-            token: tokenRef.current,
-            body: payload,
-          }),
-        'Fee challan created.'
-      ),
-    createBulkInvoices: (payload) =>
-      runMutation(
-        async () => {
-          const res = await apiRequest('/api/invoices/bulk', {
-            method: 'POST',
-            token: tokenRef.current,
-            body: payload,
-          });
-          showToast(
-            `Issued ${res?.createdCount || 0} challan(s)` +
-              (res?.skippedCount ? ` (${res.skippedCount} skipped)` : '')
-          );
-          return res;
-        }
-      ),
-    sendInvoiceReminder: (invoiceId) =>
-      runMutation(
-        () =>
-          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/remind`, {
-            method: 'POST',
-            token: tokenRef.current,
-          }),
-        'Payment reminder sent.'
-      ),
-    remindAllInvoices: () =>
-      runMutation(
-        () =>
-          apiRequest('/api/invoices/remind-all', {
-            method: 'POST',
-            token: tokenRef.current,
-          }),
-        'Reminders sent for all open challans.'
-      ),
-    rejectInvoiceUtr: (invoiceId, reason = '') =>
-      runMutation(
-        () =>
-          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}/reject-utr`, {
-            method: 'POST',
-            token: tokenRef.current,
-            body: { reason },
-          }),
-        'UTR rejected and challan reopened.'
-      ),
-    deleteInvoice: (invoiceId) =>
-      runMutation(
-        () =>
-          apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}`, {
-            method: 'DELETE',
-            token: tokenRef.current,
-          }),
-        'Fee challan deleted.'
-      ),
-    createLeaveRequest: (payload) =>
-      runMutation(
-        () =>
-          apiRequest('/api/leave-requests', {
-            method: 'POST',
-            token: tokenRef.current,
-            body: payload,
-          }),
-        'Leave / pickup request submitted.'
-      ),
-    decideLeaveRequest: (id, status, decisionNote = '') =>
-      runMutation(
-        () =>
-          apiRequest(`/api/leave-requests/${encodeURIComponent(id)}/decision`, {
-            method: 'PATCH',
-            token: tokenRef.current,
-            body: { status, decisionNote },
-          }),
-        `Leave request ${status.toLowerCase()}.`
-      ),
-    withdrawLeaveRequest: (id) =>
-      runMutation(
-        () =>
-          apiRequest(`/api/leave-requests/${encodeURIComponent(id)}`, {
-            method: 'DELETE',
-            token: tokenRef.current,
-          }),
-        'Leave request withdrawn.'
-      ),
-    payLabFee: (studentId) =>
-      runMutation(
-        () =>
-          apiRequest('/api/parent/pay-lab-fee', {
-            method: 'POST',
-            token: tokenRef.current,
-            body: studentId ? { studentId } : {},
-          }),
-        'Excursion fee challan issued as Due. Complete payment in Fees.'
-      ),
-    signExcursionSlip: (studentId) =>
-      runMutation(
-        () =>
-          apiRequest('/api/parent/sign-slip', {
-            method: 'POST',
-            token: tokenRef.current,
-            body: studentId ? { studentId } : {},
-          }),
-        'Excursion permission slip signed.'
-      ),
-    updateGradebookField: (section, studentId, field, value) =>
-      runMutation(
-        () =>
-          apiRequest(`/api/gradebook/${encodeURIComponent(section)}/${encodeURIComponent(studentId)}`, {
-            method: 'PATCH',
-            token: tokenRef.current,
-            body: { field, value },
-          }),
-        'Gradebook updated.'
-      ),
-    publishGradebookSection: (section) =>
-      runMutation(
-        () =>
-          apiRequest(`/api/gradebook/${encodeURIComponent(section)}/publish`, {
-            method: 'POST',
-            token: tokenRef.current,
-          }),
-        `Section ${section.toUpperCase()} report cards published.`
-      ),
-    submitAssignment: (assignmentId, text) =>
-      runMutation(
-        () =>
-          apiRequest(`/api/assignments/${encodeURIComponent(assignmentId)}/submit`, {
-            method: 'POST',
-            token: tokenRef.current,
-            body: { text },
-          }),
-        'Assignment submitted.'
-      ),
-    fetchThread: (conversationId) =>
-      apiRequest(`/api/messages/conversations/${encodeURIComponent(conversationId)}`, {
-        token: tokenRef.current,
+      runOfflineMutation({
+        path: `/api/transport/buses/${encodeURIComponent(busId)}/advance`,
+        method: 'POST',
+        label: `Advance bus stop (${busId})`,
+        category: 'Transport',
+        successMsg: 'Bus moved to next stop.',
       }),
-    sendMessage: async (conversationId, body) => {
-      const res = await apiRequest(
-        `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
-        {
+    pingTransportBus: (busId, payload) =>
+      runOfflineMutation({
+        path: `/api/transport/buses/${encodeURIComponent(busId)}/ping`,
+        method: 'POST',
+        body: payload,
+        label: `GPS ping (${busId})`,
+        category: 'Transport',
+        dedupeKey: `transport:ping:${busId}`,
+        successMsg: 'Live GPS ping saved.',
+        applyOptimisticTransport: (prev) => ({
+          ...prev,
+          buses: (prev.buses || []).map((b) =>
+            b.id === busId
+              ? { ...b, lat: payload.lat, lng: payload.lng, status: payload.status || b.status }
+              : b
+          ),
+        }),
+      }),
+    recordTransportBoarding: (payload) =>
+      runOfflineMutation({
+        path: '/api/transport/boarding',
+        method: 'POST',
+        body: payload,
+        label: `Boarding (${payload.studentId || 'student'} · ${payload.status || ''})`,
+        category: 'Transport',
+        successMsg: 'Boarding entry recorded.',
+        applyOptimisticTransport: (prev) => {
+          const studentObj = (snapshotRef.current?.students || []).find(
+            (s) => s.id === payload.studentId
+          );
+          return {
+            ...prev,
+            boardingLogs: [
+              {
+                id: `offline-brd-${Date.now()}`,
+                ...payload,
+                studentName: studentObj?.name || payload.studentId,
+                date: new Date().toISOString().slice(0, 10),
+                loggedAt: new Date().toISOString(),
+                offlinePending: true,
+              },
+              ...(prev.boardingLogs || []),
+            ],
+          };
+        },
+      }),
+    createTransportAlert: (payload) =>
+      runOfflineMutation({
+        path: '/api/transport/alerts',
+        method: 'POST',
+        body: payload,
+        label: `Route alert: ${String(payload.message || '').slice(0, 28)}`,
+        category: 'Transport',
+        successMsg: 'Route alert posted.',
+        applyOptimisticTransport: (prev) => ({
+          ...prev,
+          alerts: [
+            {
+              id: `offline-alt-${Date.now()}`,
+              ...payload,
+              resolved: false,
+              createdAt: new Date().toISOString(),
+              offlinePending: true,
+            },
+            ...(prev.alerts || []),
+          ],
+        }),
+      }),
+    resolveTransportAlert: (alertId) =>
+      runOfflineMutation({
+        path: `/api/transport/alerts/${encodeURIComponent(alertId)}/resolve`,
+        method: 'PATCH',
+        label: `Resolve alert (${alertId})`,
+        category: 'Transport',
+        dedupeKey: `transport:alert:resolve:${alertId}`,
+        successMsg: 'Alert resolved.',
+        applyOptimisticTransport: (prev) => ({
+          ...prev,
+          alerts: (prev.alerts || []).map((a) =>
+            a.id === alertId ? { ...a, resolved: true, offlinePending: true } : a
+          ),
+        }),
+      }),
+    setRollStatus: (studentId, status, date, section) =>
+      runOfflineMutation({
+        path: `/api/roll/${encodeURIComponent(studentId)}`,
+        method: 'PATCH',
+        body: { status, date, section },
+        label: `Mark ${studentId} ${status}`,
+        category: 'Attendance',
+        dedupeKey: `roll:${studentId}:${date || 'today'}`,
+        applyOptimistic: (prev) => {
+          const today = prev.todayIso || getTodayIsoDate();
+          if (date && date !== today) return prev;
+          return {
+            ...prev,
+            rollStudents: (prev.rollStudents || []).map((s) =>
+              s.id === studentId ? { ...s, status } : s
+            ),
+          };
+        },
+      }),
+    markAllPresent: (section, date) =>
+      runOfflineMutation({
+        path: '/api/roll/mark-all-present',
+        method: 'POST',
+        body: { section, date },
+        label: `Mark all present (${section || 'all'})`,
+        category: 'Attendance',
+        dedupeKey: `roll:mark-all:${section || 'all'}:${date || 'today'}`,
+        successMsg: 'Marked class scholars present.',
+        applyOptimistic: (prev) => {
+          const today = prev.todayIso || getTodayIsoDate();
+          if (date && date !== today) return prev;
+          return {
+            ...prev,
+            rollStudents: (prev.rollStudents || []).map((s) =>
+              !section || s.section === section ? { ...s, status: 'present' } : s
+            ),
+          };
+        },
+      }),
+    submitRoll: (section, date) =>
+      runOfflineMutation({
+        path: '/api/roll/submit',
+        method: 'POST',
+        body: { section, date },
+        label: `Submit roll (${section || 'all'})`,
+        category: 'Attendance',
+        dedupeKey: `roll:submit:${section || 'all'}:${date || 'today'}`,
+        successMsg: 'Morning attendance roll submitted.',
+        applyOptimistic: (prev) => {
+          const today = prev.todayIso || getTodayIsoDate();
+          if (date && date !== today) return prev;
+          const nextSubs = { ...(prev.rollSubmissions || {}) };
+          const keys = section ? [section] : Object.keys(nextSubs);
+          for (const k of keys) {
+            if (nextSubs[k]) {
+              nextSubs[k] = { ...nextSubs[k], submitted: true };
+            }
+          }
+          return { ...prev, rollSubmissions: nextSubs, rollSubmitted: true };
+        },
+      }),
+    submitInvoiceUtr: (invoiceId, paymentRef) =>
+      runOfflineMutation({
+        path: `/api/invoices/${encodeURIComponent(invoiceId)}/submit-utr`,
+        method: 'POST',
+        body: { paymentRef },
+        label: `Submit UTR (${invoiceId})`,
+        category: 'Fees',
+        dedupeKey: `invoice:utr:${invoiceId}`,
+        successMsg: 'UTR reference submitted for verification.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          invoices: (prev.invoices || []).map((inv) =>
+            inv.id === invoiceId
+              ? { ...inv, status: 'Pending Verification', paymentRef, paymentMode: 'UPI / UTR' }
+              : inv
+          ),
+        }),
+      }),
+    markInvoicePaid: (invoiceId, paymentMode = 'UPI') =>
+      runOfflineMutation({
+        path: `/api/invoices/${encodeURIComponent(invoiceId)}/pay`,
+        method: 'POST',
+        body: { paymentMode },
+        label: `Record payment (${invoiceId})`,
+        category: 'Fees',
+        dedupeKey: `invoice:pay:${invoiceId}`,
+        successMsg: 'Payment recorded.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          invoices: (prev.invoices || []).map((inv) =>
+            inv.id === invoiceId ? { ...inv, status: 'Paid', paymentMode, reminded: false } : inv
+          ),
+        }),
+      }),
+    createInvoice: (payload) =>
+      runOfflineMutation({
+        path: '/api/invoices',
+        method: 'POST',
+        body: payload,
+        label: `Create challan (${payload.studentName || 'student'})`,
+        category: 'Fees',
+        successMsg: 'Fee challan created.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          invoices: [
+            {
+              id: `offline-inv-${Date.now()}`,
+              ...payload,
+              status: 'Due',
+              offlinePending: true,
+            },
+            ...(prev.invoices || []),
+          ],
+        }),
+      }),
+    createBulkInvoices: (payload) =>
+      runMutation(async () => {
+        if (!isOnline) throw new Error('Bulk challan generation requires an internet connection.');
+        const res = await apiRequest('/api/invoices/bulk', {
           method: 'POST',
           token: tokenRef.current,
-          body: { body, clientMsgId: `m-${Date.now()}` },
+          body: payload,
+        });
+        showToast(
+          `Issued ${res?.createdCount || 0} challan(s)` +
+            (res?.skippedCount ? ` (${res.skippedCount} skipped)` : '')
+        );
+        return res;
+      }),
+    sendInvoiceReminder: (invoiceId) =>
+      runOfflineMutation({
+        path: `/api/invoices/${encodeURIComponent(invoiceId)}/remind`,
+        method: 'POST',
+        label: `Fee reminder (${invoiceId})`,
+        category: 'Fees',
+        dedupeKey: `invoice:remind:${invoiceId}`,
+        successMsg: 'Payment reminder sent.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          invoices: (prev.invoices || []).map((inv) =>
+            inv.id === invoiceId ? { ...inv, reminded: true } : inv
+          ),
+        }),
+      }),
+    remindAllInvoices: () =>
+      runOfflineMutation({
+        path: '/api/invoices/remind-all',
+        method: 'POST',
+        label: 'Batch fee reminders',
+        category: 'Fees',
+        dedupeKey: 'invoice:remind-all',
+        successMsg: 'Reminders sent for all open challans.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          invoices: (prev.invoices || []).map((inv) =>
+            inv.status !== 'Paid' ? { ...inv, reminded: true } : inv
+          ),
+        }),
+      }),
+    rejectInvoiceUtr: (invoiceId, reason = '') =>
+      runOfflineMutation({
+        path: `/api/invoices/${encodeURIComponent(invoiceId)}/reject-utr`,
+        method: 'POST',
+        body: { reason },
+        label: `Reject UTR (${invoiceId})`,
+        category: 'Fees',
+        dedupeKey: `invoice:reject-utr:${invoiceId}`,
+        successMsg: 'UTR rejected and challan reopened.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          invoices: (prev.invoices || []).map((inv) =>
+            inv.id === invoiceId ? { ...inv, status: 'Due', rejectionReason: reason } : inv
+          ),
+        }),
+      }),
+    deleteInvoice: (invoiceId) =>
+      runMutation(() => {
+        if (!isOnline) throw new Error('Deleting a challan requires an internet connection.');
+        return apiRequest(`/api/invoices/${encodeURIComponent(invoiceId)}`, {
+          method: 'DELETE',
+          token: tokenRef.current,
+        });
+      }, 'Fee challan deleted.'),
+    createLeaveRequest: (payload) =>
+      runOfflineMutation({
+        path: '/api/leave-requests',
+        method: 'POST',
+        body: payload,
+        label: `Leave request (${payload.studentName || payload.type || 'leave'})`,
+        category: 'Leave',
+        successMsg: 'Leave / pickup request submitted.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          leaveRequests: [
+            {
+              id: `offline-lv-${Date.now()}`,
+              ...payload,
+              status: 'Pending',
+              offlinePending: true,
+            },
+            ...(prev.leaveRequests || []),
+          ],
+        }),
+      }),
+    decideLeaveRequest: (id, status, decisionNote = '') =>
+      runOfflineMutation({
+        path: `/api/leave-requests/${encodeURIComponent(id)}/decision`,
+        method: 'PATCH',
+        body: { status, decisionNote },
+        label: `Leave ${status.toLowerCase()} (${id})`,
+        category: 'Leave',
+        dedupeKey: `leave:decision:${id}`,
+        successMsg: `Leave request ${status.toLowerCase()}.`,
+        applyOptimistic: (prev) => ({
+          ...prev,
+          leaveRequests: (prev.leaveRequests || []).map((lr) =>
+            lr.id === id ? { ...lr, status, decisionNote } : lr
+          ),
+        }),
+      }),
+    withdrawLeaveRequest: (id) =>
+      runMutation(() => {
+        if (!isOnline) throw new Error('Withdrawing a leave request requires an internet connection.');
+        return apiRequest(`/api/leave-requests/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          token: tokenRef.current,
+        });
+      }, 'Leave request withdrawn.'),
+    payLabFee: (studentId) =>
+      runOfflineMutation({
+        path: '/api/parent/pay-lab-fee',
+        method: 'POST',
+        body: studentId ? { studentId } : {},
+        label: 'Issue excursion fee challan',
+        category: 'Fees',
+        dedupeKey: `parent:lab-fee:${studentId || 'default'}`,
+        successMsg: 'Excursion fee challan issued as Due. Complete payment in Fees.',
+      }),
+    signExcursionSlip: (studentId) =>
+      runOfflineMutation({
+        path: '/api/parent/sign-slip',
+        method: 'POST',
+        body: studentId ? { studentId } : {},
+        label: 'Sign excursion slip',
+        category: 'Parent',
+        dedupeKey: `parent:sign-slip:${studentId || 'default'}`,
+        successMsg: 'Excursion permission slip signed.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          parentSlipSigned: true,
+          students: (prev.students || []).map((s) =>
+            !studentId || s.id === studentId ? { ...s, excursionSlipSigned: true } : s
+          ),
+        }),
+      }),
+    updateGradebookField: (section, studentId, field, value) =>
+      runOfflineMutation({
+        path: `/api/gradebook/${encodeURIComponent(section)}/${encodeURIComponent(studentId)}`,
+        method: 'PATCH',
+        body: { field, value },
+        label: `Update ${field} (${studentId})`,
+        category: 'Gradebook',
+        dedupeKey: `gradebook:${section}:${studentId}:${field}`,
+        successMsg: 'Gradebook updated.',
+        applyOptimistic: (prev) => ({
+          ...prev,
+          gradebook: {
+            ...(prev.gradebook || {}),
+            [section]: ((prev.gradebook || {})[section] || []).map((entry) =>
+              entry.studentId === studentId ? { ...entry, [field]: value } : entry
+            ),
+          },
+        }),
+      }),
+    publishGradebookSection: (section) =>
+      runOfflineMutation({
+        path: `/api/gradebook/${encodeURIComponent(section)}/publish`,
+        method: 'POST',
+        label: `Publish gradebook (${section})`,
+        category: 'Gradebook',
+        dedupeKey: `gradebook:publish:${section}`,
+        successMsg: `Section ${section.toUpperCase()} report cards published.`,
+        applyOptimistic: (prev) => ({
+          ...prev,
+          publishedSections: { ...(prev.publishedSections || {}), [section]: true },
+        }),
+      }),
+    submitAssignment: (assignmentId, text) =>
+      runOfflineMutation({
+        path: `/api/assignments/${encodeURIComponent(assignmentId)}/submit`,
+        method: 'POST',
+        body: { text },
+        label: `Submit homework (${assignmentId})`,
+        category: 'Homework',
+        dedupeKey: `assignment:submit:${assignmentId}`,
+        successMsg: 'Assignment submitted.',
+      }),
+    fetchThread: async (conversationId) => {
+      const scope = activeScopeKeyRef.current;
+      const cacheKey = scope && conversationId ? `thread:${scope}:${conversationId}` : '';
+      try {
+        const res = await apiRequest(
+          `/api/messages/conversations/${encodeURIComponent(conversationId)}`,
+          { token: tokenRef.current }
+        );
+        setIsOnline(true);
+        if (cacheKey) await setOfflineCache(cacheKey, res);
+        return res;
+      } catch (err) {
+        if (isNetworkOfflineError(err) && cacheKey) {
+          setIsOnline(false);
+          const cached = await getOfflineCache(cacheKey);
+          if (cached) return cached;
         }
-      );
-      await refreshConversations(tokenRef.current);
-      return res;
+        throw err;
+      }
+    },
+    sendMessage: async (conversationId, body) => {
+      const scope = activeScopeKeyRef.current;
+      const user = currentUserRef.current;
+      const clientMsgId = `m-${Date.now()}-${Math.floor(1000 + Math.random() * 8999)}`;
+
+      const queueOfflineMsg = async () => {
+        const queuedMsg = {
+          id: clientMsgId,
+          clientMsgId,
+          conversationId,
+          senderId: user?.id || '',
+          senderName: user?.name || 'You',
+          senderRole: user?.role || '',
+          body,
+          createdAtIso: new Date().toISOString(),
+          readBy: user?.id ? [user.id] : [],
+          pending: true,
+          offlineQueued: true,
+        };
+        await enqueueOutboxMutation({
+          scopeKey: scope,
+          schoolId: user?.schoolId,
+          userId: user?.id,
+          role: user?.role,
+          method: 'POST',
+          path: `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
+          body: { body, clientMsgId },
+          label: `Message: ${String(body).slice(0, 32)}`,
+          category: 'Messages',
+          clientMsgId,
+        });
+        await refreshOutboxState(scope);
+        const threadCacheKey = `thread:${scope}:${conversationId}`;
+        const existingThread = (await getOfflineCache(threadCacheKey)) || { messages: [] };
+        await setOfflineCache(threadCacheKey, {
+          ...existingThread,
+          messages: [...(existingThread.messages || []), queuedMsg],
+        });
+        const nextConvs = conversationsRef.current.map((c) =>
+          c.id === conversationId
+            ? { ...c, lastMessageText: body, lastMessageAtIso: queuedMsg.createdAtIso }
+            : c
+        );
+        setConversations(nextConvs);
+        await setOfflineCache(`conversations:${scope}`, nextConvs);
+        showToast('Message saved offline — will send when connected.');
+        return { queuedOffline: true, message: queuedMsg };
+      };
+
+      try {
+        const res = await apiRequest(
+          `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
+          {
+            method: 'POST',
+            token: tokenRef.current,
+            body: { body, clientMsgId },
+          }
+        );
+        setIsOnline(true);
+        await refreshConversations(tokenRef.current, scope);
+        return res;
+      } catch (err) {
+        if (scope && isNetworkOfflineError(err)) {
+          setIsOnline(false);
+          return queueOfflineMsg();
+        }
+        throw err;
+      }
     },
     startConversation: async (recipientIds, title = '') => {
+      if (!isOnline) throw new Error('Starting a new conversation requires an internet connection.');
       const res = await apiRequest('/api/messages/conversations', {
         method: 'POST',
         token: tokenRef.current,
@@ -853,6 +1604,7 @@ export function MobileCampusProvider({ children }) {
       return res;
     },
     markThreadRead: async (conversationId) => {
+      if (!isOnline) return;
       await apiRequest(`/api/messages/conversations/${encodeURIComponent(conversationId)}/read`, {
         method: 'POST',
         token: tokenRef.current,
@@ -871,19 +1623,21 @@ export function MobileCampusProvider({ children }) {
         },
       }),
     updateSettings: (payload) =>
-      runMutation(
-        () =>
-          apiRequest('/api/settings', {
-            method: 'PUT',
-            token: tokenRef.current,
-            body: payload,
-          }),
-        'School settings saved.'
-      ),
+      runOfflineMutation({
+        path: '/api/settings',
+        method: 'PUT',
+        body: payload,
+        label: 'Update school settings',
+        category: 'Settings',
+        dedupeKey: 'settings',
+        successMsg: 'School settings saved.',
+        applyOptimistic: (prev) => ({ ...prev, settings: payload }),
+      }),
     payInvoiceOnline: async (invoiceId) => {
+      if (!isOnline) throw new Error('Online payment requires an internet connection.');
       const result = await startMobileRazorpayPayment(invoiceId, tokenRef.current);
       if (result?.snapshot) {
-        setSnapshot(result.snapshot);
+        await persistSnapshot(result.snapshot);
       } else {
         await refreshWorkspace(tokenRef.current);
       }

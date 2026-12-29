@@ -37,6 +37,8 @@ export default function SignInScreen() {
     loadSchools,
     busy,
     colors,
+    isOnline,
+    devicePendingCount,
   } = useMobileCampus();
 
   const [email, setEmail] = useState('');
@@ -118,6 +120,18 @@ export default function SignInScreen() {
           </View>
 
           <Card colors={colors} style={{ gap: 14 }}>
+            {!isOnline ? (
+              <View style={[styles.offlineBox, { backgroundColor: colors.warningBg }]}>
+                <Ionicons name="cloud-offline-outline" size={18} color={colors.warningText} />
+                <Text style={[styles.offlineText, { color: colors.warningText }]}>
+                  You appear offline. Cached school branding is loaded, but signing in requires an
+                  internet connection.
+                  {devicePendingCount > 0
+                    ? ` ${devicePendingCount} saved offline change${devicePendingCount === 1 ? '' : 's'} remain safe on this device.`
+                    : ''}
+                </Text>
+              </View>
+            ) : null}
             <View style={{ gap: 8 }}>
               <View style={styles.rowBetween}>
                 <Text style={[styles.label, { color: colors.textMuted }]}>
@@ -384,6 +398,19 @@ const styles = StyleSheet.create({
   errorBox: {
     padding: 12,
     borderRadius: 12,
+  },
+  offlineBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+  },
+  offlineText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '600',
   },
   footerBlock: {
     alignItems: 'center',
