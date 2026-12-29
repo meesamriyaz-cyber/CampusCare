@@ -155,6 +155,8 @@ export function CampusProvider({ children }) {
     session.realm === 'school' && currentUser?.id
       ? buildScopeKey(session.schoolId, currentUser.id, currentUser.role || session.role)
       : '';
+  const activeScopeKeyRef = useRef(activeScopeKey);
+  activeScopeKeyRef.current = activeScopeKey;
 
   const apiRequest = useCallback(async (path, options = {}) => {
     const headers = {
@@ -195,7 +197,8 @@ export function CampusProvider({ children }) {
   }, []);
 
   const refreshOutboxState = useCallback(async (scopeOverride) => {
-    const targetScope = scopeOverride !== undefined ? scopeOverride : activeScopeKey;
+    const targetScope =
+      scopeOverride !== undefined ? scopeOverride : activeScopeKeyRef.current;
     const all = await getAllOutboxItems();
     setDevicePendingCount(all.filter((i) => i.status === 'pending').length);
     if (targetScope) {
@@ -203,7 +206,7 @@ export function CampusProvider({ children }) {
     } else {
       setOutboxItems([]);
     }
-  }, [activeScopeKey]);
+  }, []);
 
   // Clear all cached user/school data whenever signing out or switching accounts
   const clearAuthenticatedCaches = useCallback(() => {
@@ -435,7 +438,7 @@ export function CampusProvider({ children }) {
             throw err;
           }
         }
-        if (cancelled) return;
+        if (cancelled || tokenRef.current || sessionRef.current.authenticated) return;
 
         const route = getUrlRouteInfo();
         const savedSlug = readStoredSchoolSlug();
@@ -448,7 +451,7 @@ export function CampusProvider({ children }) {
         const candidateSlug = route.type === 'school' ? route.slug : savedSlug;
         if (candidateSlug) {
           const opened = await openSchoolSignInFromRoute(candidateSlug, schoolsList);
-          if (cancelled) return;
+          if (cancelled || tokenRef.current || sessionRef.current.authenticated) return;
           if (opened) return;
 
           if (navigator.onLine !== false) {
@@ -487,6 +490,7 @@ export function CampusProvider({ children }) {
         setSession((prev) => ({ ...prev, ready: true }));
       }
     }
+    if (tokenRef.current || sessionRef.current.authenticated) return undefined;
     bootstrapSession();
     return () => {
       cancelled = true;
