@@ -48,6 +48,16 @@ function normalizeUserWithSchool(user, fallbackSchoolId = '') {
   return schoolId ? { ...user, schoolId } : { ...user };
 }
 
+function safeScopeKey(schoolId, userId, role) {
+  if (typeof buildScopeKey === 'function') {
+    return buildScopeKey(schoolId, userId, role);
+  }
+  const safeSchool = String(schoolId || 'anon').trim().toLowerCase() || 'anon';
+  const safeUser = String(userId || 'anon').trim() || 'anon';
+  const safeRole = String(role || 'anon').trim().toLowerCase() || 'anon';
+  return `${safeSchool}::${safeUser}::${safeRole}`;
+}
+
 export function MobileCampusProvider({ children }) {
   const systemScheme = useColorScheme();
   const [themePref, setThemePref] = useState('system');
@@ -102,7 +112,7 @@ export function MobileCampusProvider({ children }) {
     const user = currentUser;
     const schoolId = user?.schoolId || snapshot?.school?.id || selectedSchoolSlug || '';
     if (!user?.id || !schoolId) return '';
-    return buildScopeKey(schoolId, user.id, user.role);
+    return safeScopeKey(schoolId, user.id, user.role);
   }, [currentUser, selectedSchoolSlug, snapshot?.school?.id]);
 
   activeScopeKeyRef.current = activeScopeKey;
@@ -143,7 +153,7 @@ export function MobileCampusProvider({ children }) {
     const scope =
       scopeOverride ||
       (user?.id && schoolId
-        ? buildScopeKey(schoolId, user.id, user.role)
+        ? safeScopeKey(schoolId, user.id, user.role)
         : activeScopeKeyRef.current);
     if (scope) {
       await setOfflineCache(`workspace:${scope}`, nextSnap);
@@ -199,7 +209,7 @@ export function MobileCampusProvider({ children }) {
         const effectiveScope =
           scope ||
           (snap?.currentUser?.id && resolvedSchoolId
-            ? buildScopeKey(resolvedSchoolId, snap.currentUser.id, snap.currentUser.role)
+            ? safeScopeKey(resolvedSchoolId, snap.currentUser.id, snap.currentUser.role)
             : activeScopeKeyRef.current);
         if (snap?.currentUser) {
           // /api/workspace omits schoolId on currentUser; always preserve it for offline scoping
@@ -557,7 +567,7 @@ export function MobileCampusProvider({ children }) {
                 .trim()
                 .toLowerCase();
               const mergedUser = normalizeUserWithSchool(me.user, restoredSchoolId);
-              const scope = buildScopeKey(restoredSchoolId, mergedUser.id, mergedUser.role);
+              const scope = safeScopeKey(restoredSchoolId, mergedUser.id, mergedUser.role);
               setIsOnline(true);
               isOnlineRef.current = true;
               tokenRef.current = savedToken;
@@ -595,7 +605,7 @@ export function MobileCampusProvider({ children }) {
                 .trim()
                 .toLowerCase();
               const restoredUser = normalizeUserWithSchool(savedLastUser, restoredSchoolId);
-              const scope = buildScopeKey(restoredSchoolId, restoredUser.id, restoredUser.role);
+              const scope = safeScopeKey(restoredSchoolId, restoredUser.id, restoredUser.role);
               const [cachedSnap, cachedConvs, cachedContacts, cachedTransport] = await Promise.all([
                 getOfflineCache(`workspace:${scope}`),
                 getOfflineCache(`conversations:${scope}`),
@@ -816,8 +826,8 @@ export function MobileCampusProvider({ children }) {
         const cleanSchoolId = String(res.schoolId || res.user.schoolId || schoolId || '')
           .trim()
           .toLowerCase();
-        const loginUser = normalizeUserWithSchool(res.user, cleanSchoolId);
-        const scope = buildScopeKey(cleanSchoolId, loginUser.id, loginUser.role);
+        const loginUser = cleanSchoolId ? { ...res.user, schoolId: cleanSchoolId } : { ...res.user };
+        const scope = safeScopeKey(cleanSchoolId, loginUser.id, loginUser.role);
         tokenRef.current = res.token;
         currentUserRef.current = loginUser;
         activeScopeKeyRef.current = scope;
@@ -980,7 +990,7 @@ export function MobileCampusProvider({ children }) {
       const scope =
         activeScopeKeyRef.current ||
         (user?.id && resolvedSchoolId
-          ? buildScopeKey(resolvedSchoolId, user.id, user.role)
+          ? safeScopeKey(resolvedSchoolId, user.id, user.role)
           : '');
 
       const queueLocally = async () => {
@@ -1619,7 +1629,7 @@ export function MobileCampusProvider({ children }) {
       const scope =
         activeScopeKeyRef.current ||
         (user?.id && resolvedSchoolId
-          ? buildScopeKey(resolvedSchoolId, user.id, user.role)
+          ? safeScopeKey(resolvedSchoolId, user.id, user.role)
           : '');
       const clientMsgId = `m-${Date.now()}-${Math.floor(1000 + Math.random() * 8999)}`;
 
