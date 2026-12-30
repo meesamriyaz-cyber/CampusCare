@@ -192,10 +192,11 @@ export function MobileCampusProvider({ children }) {
   }, []);
 
   const refreshWorkspace = useCallback(
-    async (activeToken = tokenRef.current, scopeOverride = '') => {
+    async (activeToken = tokenRef.current, scopeOverride = '', options = {}) => {
       if (!activeToken) return null;
+      const silent = Boolean(options?.silent);
       const scope = scopeOverride || activeScopeKeyRef.current;
-      setRefreshing(true);
+      if (!silent) setRefreshing(true);
       try {
         const snap = await apiRequest('/api/workspace', { token: activeToken });
         setIsOnline(true);
@@ -243,12 +244,12 @@ export function MobileCampusProvider({ children }) {
               return cached;
             }
           }
-        } else {
+        } else if (!silent) {
           showToast(err?.message || 'Unable to sync school workspace.');
         }
         return null;
       } finally {
-        setRefreshing(false);
+        if (!silent) setRefreshing(false);
       }
     },
     [persistSnapshot, refreshOutboxState, showToast]
@@ -648,17 +649,33 @@ export function MobileCampusProvider({ children }) {
     };
   }, [loadSchools, refreshConversations, refreshOutboxState, refreshTransport, refreshWorkspace, syncPendingMutations]);
 
-  // Automatic sync on app foreground (AppState -> active)
+  // Automatic sync + fresh pull on app foreground (AppState -> active)
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active' && tokenRef.current) {
-        syncPendingMutations({ skipProbe: false, manual: false });
+        syncPendingMutations({ skipProbe: false, manual: false })
+          .then((result) => {
+            if (
+              tokenRef.current &&
+              result &&
+              result.syncedCount === 0 &&
+              !result.stoppedOffline &&
+              !result.authExpired
+            ) {
+              refreshWorkspace(tokenRef.current, activeScopeKeyRef.current, { silent: true });
+              refreshConversations(tokenRef.current, activeScopeKeyRef.current);
+              if (transportRef.current) {
+                refreshTransport(tokenRef.current, activeScopeKeyRef.current);
+              }
+            }
+          })
+          .catch(() => {});
       }
     });
     return () => {
       sub?.remove?.();
     };
-  }, [syncPendingMutations]);
+  }, [refreshConversations, refreshTransport, refreshWorkspace, syncPendingMutations]);
 
   const pendingCount = outboxItems.filter((i) => i.status === 'pending').length;
   const failedMutations = outboxItems.filter((i) => i.status === 'failed');
@@ -672,7 +689,7 @@ export function MobileCampusProvider({ children }) {
         setIsOnline(true);
         const result = await syncPendingMutations({ skipProbe: true, manual: false });
         if (result.syncedCount === 0 && pendingCount === 0) {
-          refreshWorkspace(tokenRef.current, activeScopeKeyRef.current);
+          refreshWorkspace(tokenRef.current, activeScopeKeyRef.current, { silent: true });
           refreshConversations(tokenRef.current, activeScopeKeyRef.current);
         }
       } else {
@@ -716,7 +733,24 @@ export function MobileCampusProvider({ children }) {
             if (payload?.type === 'auth:ok') {
               setWsConnected(true);
               setIsOnline(true);
-              syncPendingMutations({ skipProbe: true, manual: false });
+              isOnlineRef.current = true;
+              syncPendingMutations({ skipProbe: true, manual: false })
+                .then((result) => {
+                  if (
+                    tokenRef.current &&
+                    result &&
+                    result.syncedCount === 0 &&
+                    !result.stoppedOffline &&
+                    !result.authExpired
+                  ) {
+                    refreshWorkspace(tokenRef.current, activeScopeKeyRef.current, { silent: true });
+                    refreshConversations(tokenRef.current, activeScopeKeyRef.current);
+                    if (transportRef.current) {
+                      refreshTransport(tokenRef.current, activeScopeKeyRef.current);
+                    }
+                  }
+                })
+                .catch(() => {});
             } else if (
               payload?.type === 'message:created' ||
               payload?.type === 'conversation:read'
@@ -725,7 +759,19 @@ export function MobileCampusProvider({ children }) {
               setLastWsEvent({ ...payload, seq: wsSeqRef.current });
               refreshConversations(tokenRef.current);
             } else if (payload?.type === 'workspace:updated') {
-              refreshWorkspace(tokenRef.current);
+              // Drain any queued offline changes before pulling fresh server state
+              const currentScope = activeScopeKeyRef.current;
+              getOutboxItems(currentScope)
+                .then((items) => {
+                  const hasPending = Array.isArray(items) && items.some((i) => i.status === 'pending');
+                  if (hasPending) {
+                    return syncPendingMutations({ skipProbe: true, manual: false });
+                  }
+                  return refreshWorkspace(tokenRef.current, currentScope, { silent: true });
+                })
+                .catch(() => {
+                  refreshWorkspace(tokenRef.current, currentScope, { silent: true });
+                });
             } else if (
               payload?.type === 'transport:ping' ||
               payload?.type === 'transport:updated'
@@ -1256,7 +1302,7 @@ export function MobileCampusProvider({ children }) {
                 id: `offline-brd-${Date.now()}`,
                 ...payload,
                 studentName: studentObj?.name || payload.studentId,
-                date: new Date().toISOString().slice(0, 10),
+                date: snapshotRef.current?.todayIso || getTodayIsoDate(),
                 loggedAt: new Date().toISOString(),
                 offlinePending: true,
               },
@@ -1336,7 +1382,7 @@ export function MobileCampusProvider({ children }) {
           return {
             ...prev,
             rollStudents: (prev.rollStudents || []).map((s) =>
-              !section || !s.section || s.section === section ? { ...s, status: 'present' } : s
+              !section || s.section === section ? { ...s, status: 'present' } : s
             ),
           };
         },
@@ -1354,7 +1400,11 @@ export function MobileCampusProvider({ children }) {
           const today = prev.todayIso || getTodayIsoDate();
           if (date && date !== today) return prev;
           const nextSubs = { ...(prev.rollSubmissions || {}) };
-          const keys = section ? [section] : Object.keys(nextSubs);
+          const keys = section
+            ? [section]
+            : Object.keys(nextSubs).length > 0
+              ? Object.keys(nextSubs)
+              : ['10b', '11a'];
           for (const k of keys) {
             nextSubs[k] = {
               ...(nextSubs[k] || {}),

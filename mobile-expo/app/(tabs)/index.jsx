@@ -127,7 +127,7 @@ export default function DashboardScreen() {
 
   const sectionRollStudents = useMemo(() => {
     if (!activeSection) return [];
-    return rollStudents.filter((r) => !r.section || r.section === activeSection);
+    return rollStudents.filter((r) => r.section === activeSection);
   }, [activeSection, rollStudents]);
 
   const rollCounts = useMemo(() => {
@@ -867,9 +867,10 @@ export default function DashboardScreen() {
             ) : (
               <>
                 {allowedSections.length > 1 ? (
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                     {allowedSections.map((sec) => {
                       const active = sec === activeSection;
+                      const secCount = rollStudents.filter((r) => r.section === sec).length;
                       return (
                         <Pressable
                           key={sec}
@@ -885,7 +886,7 @@ export default function DashboardScreen() {
                           <Text
                             style={[styles.chipText, { color: active ? '#FFFFFF' : colors.text }]}
                           >
-                            Section {sec.toUpperCase()}
+                            Section {sec.toUpperCase()} ({secCount})
                           </Text>
                         </Pressable>
                       );

@@ -66,18 +66,28 @@ export default function RollOrLeaveScreen() {
     return ['10b', '11a'];
   }, [currentUser?.assignedSections, role]);
 
-  const [selectedSection, setSelectedSection] = useState(allowedSections[0] || '');
-  const activeSection = allowedSections.includes(selectedSection)
-    ? selectedSection
-    : allowedSections[0] || '';
-
-  const sectionStudents = useMemo(
-    () =>
-      activeSection
-        ? rollStudents.filter((r) => !r.section || r.section === activeSection)
-        : [],
-    [activeSection, rollStudents]
+  const isFaculty = role === 'faculty';
+  const [selectedSection, setSelectedSection] = useState(
+    allowedSections.length > 1 ? 'all' : allowedSections[0] || ''
   );
+  const activeSection =
+    allowedSections.length === 0
+      ? ''
+      : selectedSection === 'all' && allowedSections.length > 1
+        ? 'all'
+        : allowedSections.includes(selectedSection)
+          ? selectedSection
+          : allowedSections[0];
+  const isSpecificSection = activeSection === '10b' || activeSection === '11a';
+
+  const sectionStudents = useMemo(() => {
+    if (!activeSection) return [];
+    return rollStudents.filter((r) => {
+      if (isFaculty && (!r.section || !allowedSections.includes(r.section))) return false;
+      if (isSpecificSection && r.section !== activeSection) return false;
+      return true;
+    });
+  }, [activeSection, allowedSections, isFaculty, isSpecificSection, rollStudents]);
 
   const counts = useMemo(
     () =>
@@ -94,7 +104,24 @@ export default function RollOrLeaveScreen() {
     [sectionStudents]
   );
 
-  const sectionMeta = rollSubmissions?.[activeSection] || {};
+  const sectionMeta = useMemo(() => {
+    if (isSpecificSection) {
+      return rollSubmissions?.[activeSection] || {};
+    }
+    const submittedAll =
+      allowedSections.length > 0 &&
+      allowedSections.every((sec) => Boolean(rollSubmissions?.[sec]?.submitted));
+    const submittedAt =
+      allowedSections.map((sec) => rollSubmissions?.[sec]?.submittedAt).find(Boolean) || '';
+    return { submitted: submittedAll, submittedAt };
+  }, [activeSection, allowedSections, isSpecificSection, rollSubmissions]);
+
+  const allScopedCount = useMemo(
+    () =>
+      rollStudents.filter((r) => !isFaculty || (r.section && allowedSections.includes(r.section)))
+        .length,
+    [allowedSections, isFaculty, rollStudents]
+  );
 
   // Leave request form state (for non-roll roles)
   const leaveCategories =
@@ -113,12 +140,12 @@ export default function RollOrLeaveScreen() {
       const rows = sectionStudents.map((r) => [
         r.id,
         r.name,
-        r.section || activeSection,
+        r.section || (isSpecificSection ? activeSection : 'Unassigned'),
         r.status,
         r.gateDetail || '',
         todayIso,
       ]);
-      await shareCsvFile(`attendance-roll-${activeSection}-${todayIso}.csv`, headers, rows);
+      await shareCsvFile(`attendance-roll-${activeSection || 'all'}-${todayIso}.csv`, headers, rows);
     } catch (err) {
       showToast(err?.message || 'Unable to share CSV.');
     }
@@ -202,9 +229,30 @@ export default function RollOrLeaveScreen() {
           }
         >
           {allowedSections.length > 1 ? (
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <Pressable
+                onPress={() => setSelectedSection('all')}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: activeSection === 'all' ? colors.primary : colors.card,
+                    borderColor: activeSection === 'all' ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: activeSection === 'all' ? '#FFFFFF' : colors.text },
+                  ]}
+                >
+                  {isFaculty ? 'All assigned' : 'All classes'} ({allScopedCount})
+                </Text>
+              </Pressable>
               {allowedSections.map((sec) => {
                 const active = sec === activeSection;
+                const secCount = rollStudents.filter((r) => r.section === sec).length;
+                const secSubmitted = Boolean(rollSubmissions?.[sec]?.submitted);
                 return (
                   <Pressable
                     key={sec}
@@ -218,7 +266,7 @@ export default function RollOrLeaveScreen() {
                     ]}
                   >
                     <Text style={[styles.chipText, { color: active ? '#FFFFFF' : colors.text }]}>
-                      Section {sec.toUpperCase()}
+                      Section {sec.toUpperCase()} ({secCount}){secSubmitted ? ' · ✓' : ''}
                     </Text>
                   </Pressable>
                 );
@@ -229,7 +277,7 @@ export default function RollOrLeaveScreen() {
           <HeroCard colors={colors}>
             <View style={styles.between}>
               <Text style={[styles.heroEyebrow, { color: colors.onPrimaryContainer }]}>
-                LIVE ROLL · {activeSection.toUpperCase()}
+                LIVE ROLL · {isSpecificSection ? activeSection.toUpperCase() : 'ALL CLASSES'}
               </Text>
               <Badge
                 label={
@@ -283,9 +331,16 @@ export default function RollOrLeaveScreen() {
                       </Text>
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[styles.studentName, { color: colors.text }]} numberOfLines={1}>
-                        {scholar.name}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Text style={[styles.studentName, { color: colors.text }]} numberOfLines={1}>
+                          {scholar.name}
+                        </Text>
+                        {!isSpecificSection ? (
+                          <Text style={[styles.studentMeta, { color: colors.primary, fontWeight: '600' }]}>
+                            {scholar.section ? scholar.section.toUpperCase() : 'Unassigned'}
+                          </Text>
+                        ) : null}
+                      </View>
                       <Text style={[styles.studentMeta, { color: colors.textMuted }]} numberOfLines={1}>
                         {scholar.code || scholar.gateDetail || 'Assigned homeroom'}
                       </Text>
@@ -298,7 +353,12 @@ export default function RollOrLeaveScreen() {
                             key={opt.key}
                             disabled={busy}
                             onPress={() =>
-                              setRollStatus(scholar.id, opt.key, todayIso, activeSection)
+                              setRollStatus(
+                                scholar.id,
+                                opt.key,
+                                todayIso,
+                                scholar.section || (isSpecificSection ? activeSection : undefined)
+                              )
                             }
                             accessibilityLabel={`Mark ${scholar.name} ${opt.label}`}
                             style={[
@@ -341,7 +401,7 @@ export default function RollOrLeaveScreen() {
             disabled={busy || sectionStudents.length === 0}
             colors={colors}
             style={{ flex: 1 }}
-            onPress={() => markAllPresent(activeSection, todayIso)}
+            onPress={() => markAllPresent(isSpecificSection ? activeSection : undefined, todayIso)}
           />
           <ActionButton
             label="Submit roll"
@@ -349,7 +409,7 @@ export default function RollOrLeaveScreen() {
             disabled={busy || sectionStudents.length === 0}
             colors={colors}
             style={{ flex: 1 }}
-            onPress={() => submitRoll(activeSection, todayIso)}
+            onPress={() => submitRoll(isSpecificSection ? activeSection : undefined, todayIso)}
           />
         </View>
       </SafeAreaView>

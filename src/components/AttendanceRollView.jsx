@@ -337,7 +337,11 @@ export function AttendanceRollView() {
                   : 'bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant'
               }`}
             >
-              {isFaculty ? 'All assigned' : 'All classes'}
+              {isFaculty ? 'All assigned' : 'All classes'} (
+              {activeRollStudents.filter(
+                (s) => !isFaculty || (s.section && allowedSectionOptions.includes(s.section))
+              ).length}
+              )
             </button>
           )}
           {allowedSectionOptions.map((sec) => {

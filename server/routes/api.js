@@ -544,6 +544,7 @@ router.post(
       return res.status(409).json({ error: created.error });
     }
 
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'schoolUsers' });
     const snapshot = await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req));
     return res.status(201).json({ user: created.user, snapshot });
   })
@@ -585,6 +586,7 @@ router.patch(
     if (permissionsChanged) {
       disconnectUserSockets(req.auth.schoolId, target.id, 'Permissions updated. Please reconnect.');
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'schoolUsers' });
     const snapshot = await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req));
     return res.json({ user: updated.user, snapshot });
   })
@@ -631,6 +633,7 @@ router.patch(
     if (nextStatus === 'Disabled') {
       disconnectUserSockets(req.auth.schoolId, target.id, 'Account disabled.');
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'schoolUsers' });
     const snapshot = await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req));
     res.json(snapshot);
   })
@@ -651,6 +654,7 @@ router.delete(
       return res.status(404).json({ error: 'User account not found in this school.' });
     }
     disconnectUserSockets(req.auth.schoolId, req.params.userId, 'Account removed.');
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'schoolUsers' });
     const snapshot = await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req));
     res.json(snapshot);
   })
@@ -668,6 +672,7 @@ router.post(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     await nudgeHomeroomById(req.auth.schoolId, req.params.id);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'triage' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -680,6 +685,7 @@ router.post(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     await verifyAllHomeroomsInDb(req.auth.schoolId);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'triage' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -726,6 +732,7 @@ router.post(
     if (result?.error) {
       return res.status(403).json({ error: result.error, code: result.code });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'students' });
     res.status(201).json(result);
   })
 );
@@ -751,6 +758,7 @@ router.post(
       }
     }
     await addStudentNoteInDb(req.auth.schoolId, req.params.id, note);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'students' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -795,6 +803,7 @@ router.patch(
       clinicStatus: req.body?.clinicStatus,
       careNote: req.body?.careNote,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'students' });
     res.json({
       student: updated,
       snapshot: await getWorkspaceSnapshot(req.auth.schoolId, auth),
@@ -813,6 +822,7 @@ router.delete(
     if (!deleted) {
       return res.status(404).json({ error: 'Student not found.' });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'students' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -862,6 +872,7 @@ router.patch(
       sectionHint = match.section || sectionHint;
     }
     await updateRollStatusInDb(req.auth.schoolId, req.params.id, status, dateStr, sectionHint);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'roll' });
     const snap = await getWorkspaceSnapshot(req.auth.schoolId, auth);
     if (dateStr) {
       const allowedSections =
@@ -915,6 +926,7 @@ router.post(
         ? auth.assignedSections.filter((s) => s === '10b' || s === '11a')
         : ['10b', '11a'];
     await markAllRollPresentInDb(req.auth.schoolId, allowedRollIds, dateStr, targetSections);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'roll' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -955,6 +967,7 @@ router.post(
       submittedById: auth.userId || '',
       submittedByName: auth.name || '',
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'roll' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -992,6 +1005,7 @@ router.patch(
       if (!updated) {
         return res.status(404).json({ error: 'Gradebook entry not found.' });
       }
+      emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'gradebook' });
       return res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
     }
     const value = Number(req.body?.value);
@@ -999,6 +1013,7 @@ router.patch(
       return res.status(400).json({ error: 'Invalid score update payload.' });
     }
     await updateGradebookScoreInDb(req.auth.schoolId, section, req.params.studentId, field, value);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'gradebook' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1022,6 +1037,7 @@ router.post(
       return res.status(403).json({ error: 'You are not assigned to publish this class section.' });
     }
     await publishGradebookSectionInDb(req.auth.schoolId, section);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'gradebook' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1051,6 +1067,7 @@ router.post(
       gstRate: req.body?.gstRate,
       taxExempt: req.body?.taxExempt,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.status(201).json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1076,6 +1093,7 @@ router.post(
       status: req.body?.status,
       skipExisting: req.body?.skipExisting !== false,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.status(201).json({
       createdCount: result.createdCount,
       skippedCount: result.skippedCount,
@@ -1096,6 +1114,7 @@ router.put(
       return res.status(400).json({ error: 'Timetable schedule payload is required.' });
     }
     await updateTimetableInDb(req.auth.schoolId, nextTimetable);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'timetable' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1108,6 +1127,7 @@ router.post(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     await resetTimetableInDb(req.auth.schoolId);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'timetable' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1164,6 +1184,7 @@ router.post(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     await remindInvoiceInDb(req.auth.schoolId, req.params.id);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1176,6 +1197,7 @@ router.post(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     await remindAllInvoicesInDb(req.auth.schoolId);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1315,6 +1337,7 @@ router.delete(
     if (result.error) {
       return res.status(result.code || 400).json({ error: result.error });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1358,6 +1381,7 @@ router.post(
       createdById: auth.userId,
       createdByName: auth.name,
     });
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'assignments' });
     res.status(201).json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1395,6 +1419,7 @@ router.post(
     if (submitted?.error) {
       return res.status(submitted.code || 400).json({ error: submitted.error });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'assignments' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1432,6 +1457,7 @@ router.patch(
     if (!updated) {
       return res.status(404).json({ error: 'Student submission not found.' });
     }
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'assignments' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1457,6 +1483,7 @@ router.delete(
       }
     }
     await deleteAssignmentInDb(req.auth.schoolId, target.id);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'assignments' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1500,6 +1527,7 @@ router.post(
         dateRange,
         reason,
       });
+      emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'leaveRequests' });
       return res.status(201).json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
     }
 
@@ -1864,6 +1892,7 @@ router.put(
   asyncHandler(rejectSuspendedSchool),
   asyncHandler(async (req, res) => {
     await updateSettingsInDb(req.auth.schoolId, req.body || {});
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'settings' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );
@@ -1882,6 +1911,7 @@ router.post(
       return res.status(403).json({ error: 'You can only pay fees for your linked child.' });
     }
     await payParentLabFeeInDb(req.auth.schoolId, targetId, auth);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'invoices' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1900,6 +1930,7 @@ router.post(
       return res.status(403).json({ error: 'You can only sign slips for your linked child.' });
     }
     await signParentSlipInDb(req.auth.schoolId, targetId, auth);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'students' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, auth));
   })
 );
@@ -1917,6 +1948,7 @@ router.post(
       });
     }
     await resetWorkspaceInDb(req.auth.schoolId);
+    emitToSchool(req.auth.schoolId, { type: 'workspace:updated', resource: 'all' });
     res.json(await getWorkspaceSnapshot(req.auth.schoolId, getEffectiveAuth(req)));
   })
 );

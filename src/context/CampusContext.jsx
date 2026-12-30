@@ -691,8 +691,10 @@ export function CampusProvider({ children }) {
           if (Array.isArray(payload.onlineUserIds)) {
             setOnlineUserIds(payload.onlineUserIds);
           }
-          // Full state sync on reconnect to avoid missing messages sent while offline
+          // Full state sync on reconnect to avoid missing updates made while offline
           if (reconnectAttempt > 0) {
+            queryClient.invalidateQueries({ queryKey: ['workspace', schoolIdForSocket] });
+            queryClient.invalidateQueries({ queryKey: ['transport', schoolIdForSocket] });
             queryClient.invalidateQueries({ queryKey: convsKey });
             queryClient.invalidateQueries({ queryKey: cKey });
             if (activeConversationIdRef.current) {
