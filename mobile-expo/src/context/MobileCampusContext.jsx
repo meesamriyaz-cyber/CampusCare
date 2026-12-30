@@ -42,6 +42,12 @@ import { getColors } from '../theme';
 const MobileCampusContext = createContext(null);
 const LAST_USER_CACHE_KEY = 'lastSessionUser';
 
+function normalizeUserWithSchool(user, fallbackSchoolId = '') {
+  if (!user || typeof user !== 'object') return user;
+  const schoolId = String(user.schoolId || fallbackSchoolId || '').trim().toLowerCase();
+  return schoolId ? { ...user, schoolId } : { ...user };
+}
+
 export function MobileCampusProvider({ children }) {
   const systemScheme = useColorScheme();
   const [themePref, setThemePref] = useState('system');
@@ -84,6 +90,8 @@ export function MobileCampusProvider({ children }) {
   const conversationsRef = useRef([]);
   const contactsRef = useRef([]);
   const activeScopeKeyRef = useRef('');
+  const isOnlineRef = useRef(true);
+  const selectedSchoolSlugRef = useRef('');
   const syncingRef = useRef(false);
   const toastTimerRef = useRef(null);
   const wsRef = useRef(null);
@@ -92,11 +100,14 @@ export function MobileCampusProvider({ children }) {
 
   const activeScopeKey = useMemo(() => {
     const user = currentUser;
-    if (!user?.id || !user?.schoolId) return '';
-    return buildScopeKey(user.schoolId, user.id, user.role);
-  }, [currentUser]);
+    const schoolId = user?.schoolId || snapshot?.school?.id || selectedSchoolSlug || '';
+    if (!user?.id || !schoolId) return '';
+    return buildScopeKey(schoolId, user.id, user.role);
+  }, [currentUser, selectedSchoolSlug, snapshot?.school?.id]);
 
   activeScopeKeyRef.current = activeScopeKey;
+  isOnlineRef.current = isOnline;
+  selectedSchoolSlugRef.current = selectedSchoolSlug;
   currentUserRef.current = currentUser;
   snapshotRef.current = snapshot;
   transportRef.current = transportData;
@@ -112,10 +123,11 @@ export function MobileCampusProvider({ children }) {
   const refreshOutboxState = useCallback(async (scopeOverride) => {
     const targetScope =
       scopeOverride !== undefined ? scopeOverride : activeScopeKeyRef.current;
-    const all = await getAllOutboxItems();
-    setDevicePendingCount(all.filter((i) => i.status === 'pending').length);
+    const raw = await getAllOutboxItems();
+    const all = Array.isArray(raw) ? raw : [];
+    setDevicePendingCount(all.filter((i) => i && i.status === 'pending').length);
     if (targetScope) {
-      setOutboxItems(all.filter((i) => i.scopeKey === targetScope));
+      setOutboxItems(all.filter((i) => i && i.scopeKey === targetScope));
     } else {
       setOutboxItems([]);
     }
@@ -126,10 +138,12 @@ export function MobileCampusProvider({ children }) {
     setSnapshot(nextSnap);
     snapshotRef.current = nextSnap;
     const user = nextSnap.currentUser || currentUserRef.current;
+    const schoolId =
+      nextSnap.school?.id || user?.schoolId || selectedSchoolSlugRef.current || '';
     const scope =
       scopeOverride ||
-      (user?.id && (nextSnap.school?.id || user.schoolId)
-        ? buildScopeKey(nextSnap.school?.id || user.schoolId, user.id, user.role)
+      (user?.id && schoolId
+        ? buildScopeKey(schoolId, user.id, user.role)
         : activeScopeKeyRef.current);
     if (scope) {
       await setOfflineCache(`workspace:${scope}`, nextSnap);
@@ -175,13 +189,30 @@ export function MobileCampusProvider({ children }) {
       try {
         const snap = await apiRequest('/api/workspace', { token: activeToken });
         setIsOnline(true);
+        isOnlineRef.current = true;
         setLastSyncedAt(new Date().toISOString());
+        const resolvedSchoolId =
+          snap?.school?.id ||
+          currentUserRef.current?.schoolId ||
+          selectedSchoolSlugRef.current ||
+          '';
+        const effectiveScope =
+          scope ||
+          (snap?.currentUser?.id && resolvedSchoolId
+            ? buildScopeKey(resolvedSchoolId, snap.currentUser.id, snap.currentUser.role)
+            : activeScopeKeyRef.current);
         if (snap?.currentUser) {
-          setCurrentUser(snap.currentUser);
-          currentUserRef.current = snap.currentUser;
-          await setOfflineCache(LAST_USER_CACHE_KEY, snap.currentUser);
+          // /api/workspace omits schoolId on currentUser; always preserve it for offline scoping
+          const mergedUser = normalizeUserWithSchool(snap.currentUser, resolvedSchoolId);
+          setCurrentUser(mergedUser);
+          currentUserRef.current = mergedUser;
+          await setOfflineCache(LAST_USER_CACHE_KEY, mergedUser);
         }
-        await persistSnapshot(snap, scope);
+        if (effectiveScope && !activeScopeKeyRef.current) {
+          activeScopeKeyRef.current = effectiveScope;
+        }
+        await persistSnapshot(snap, effectiveScope);
+        await refreshOutboxState(effectiveScope);
         return snap;
       } catch (err) {
         if (err?.status === 401) {
@@ -193,6 +224,7 @@ export function MobileCampusProvider({ children }) {
           await clearSessionToken();
         } else if (isNetworkOfflineError(err)) {
           setIsOnline(false);
+          isOnlineRef.current = false;
           if (scope) {
             const cached = await getOfflineCache(`workspace:${scope}`);
             if (cached) {
@@ -209,7 +241,7 @@ export function MobileCampusProvider({ children }) {
         setRefreshing(false);
       }
     },
-    [persistSnapshot, showToast]
+    [persistSnapshot, refreshOutboxState, showToast]
   );
 
   const refreshConversations = useCallback(
@@ -519,19 +551,25 @@ export function MobileCampusProvider({ children }) {
         if (savedToken) {
           try {
             const me = await apiRequest('/api/me', { token: savedToken });
-            if (active && me?.authenticated && me?.user && me.user.role !== 'saas_admin') {
-              const scope = buildScopeKey(me.user.schoolId, me.user.id, me.user.role);
+            // /api/me returns { user } without an `authenticated` boolean
+            if (active && me?.user && me.user.id && me.user.role !== 'saas_admin') {
+              const restoredSchoolId = String(me.user.schoolId || effectiveSavedSlug || '')
+                .trim()
+                .toLowerCase();
+              const mergedUser = normalizeUserWithSchool(me.user, restoredSchoolId);
+              const scope = buildScopeKey(restoredSchoolId, mergedUser.id, mergedUser.role);
               setIsOnline(true);
+              isOnlineRef.current = true;
               tokenRef.current = savedToken;
-              currentUserRef.current = me.user;
+              currentUserRef.current = mergedUser;
               activeScopeKeyRef.current = scope;
               setToken(savedToken);
-              setCurrentUser(me.user);
-              await setOfflineCache(LAST_USER_CACHE_KEY, me.user);
-              if (me.user.schoolId) {
-                setSelectedSchoolSlug(me.user.schoolId);
+              setCurrentUser(mergedUser);
+              await setOfflineCache(LAST_USER_CACHE_KEY, mergedUser);
+              if (restoredSchoolId) {
+                setSelectedSchoolSlug(restoredSchoolId);
                 setSchoolLocked(true);
-                await saveSchoolSlug(me.user.schoolId);
+                await saveSchoolSlug(restoredSchoolId);
               }
               await refreshOutboxState(scope);
               // Drain any queued offline changes BEFORE pulling fresh snapshot so nothing is overwritten!
@@ -547,13 +585,17 @@ export function MobileCampusProvider({ children }) {
           } catch (err) {
             if (err?.status === 401) {
               await clearSessionToken();
-            } else if (isNetworkOfflineError(err) && savedLastUser?.id && savedLastUser?.schoolId) {
+            } else if (
+              isNetworkOfflineError(err) &&
+              savedLastUser?.id &&
+              (savedLastUser?.schoolId || effectiveSavedSlug)
+            ) {
               // Cold start completely offline: restore cached session & workspace seamlessly!
-              const scope = buildScopeKey(
-                savedLastUser.schoolId,
-                savedLastUser.id,
-                savedLastUser.role
-              );
+              const restoredSchoolId = String(savedLastUser.schoolId || effectiveSavedSlug || '')
+                .trim()
+                .toLowerCase();
+              const restoredUser = normalizeUserWithSchool(savedLastUser, restoredSchoolId);
+              const scope = buildScopeKey(restoredSchoolId, restoredUser.id, restoredUser.role);
               const [cachedSnap, cachedConvs, cachedContacts, cachedTransport] = await Promise.all([
                 getOfflineCache(`workspace:${scope}`),
                 getOfflineCache(`conversations:${scope}`),
@@ -562,11 +604,12 @@ export function MobileCampusProvider({ children }) {
               ]);
               if (active && cachedSnap) {
                 setIsOnline(false);
+                isOnlineRef.current = false;
                 tokenRef.current = savedToken;
-                currentUserRef.current = savedLastUser;
+                currentUserRef.current = restoredUser;
                 activeScopeKeyRef.current = scope;
                 setToken(savedToken);
-                setCurrentUser(savedLastUser);
+                setCurrentUser(restoredUser);
                 setSnapshot(cachedSnap);
                 snapshotRef.current = cachedSnap;
                 if (Array.isArray(cachedConvs)) setConversations(cachedConvs);
@@ -575,8 +618,8 @@ export function MobileCampusProvider({ children }) {
                   setTransportData(cachedTransport);
                   transportRef.current = cachedTransport;
                 }
-                if (savedLastUser.schoolId) {
-                  setSelectedSchoolSlug(savedLastUser.schoolId);
+                if (restoredSchoolId) {
+                  setSelectedSchoolSlug(restoredSchoolId);
                   setSchoolLocked(true);
                 }
                 await refreshOutboxState(scope);
@@ -741,19 +784,24 @@ export function MobileCampusProvider({ children }) {
   const login = useCallback(
     async ({ schoolId, email, password }) => {
       setBusy(true);
+      let step = 'auth';
       try {
+        const cleanEmail = String(email || '').trim().toLowerCase();
         const res = await apiRequest('/api/auth/login', {
           method: 'POST',
-          body: { schoolId, email: email.trim().toLowerCase(), password },
+          body: { schoolId, email: cleanEmail, password },
         });
-        if (!res?.token || res?.role === 'saas_admin') {
+        if (!res?.token || res?.role === 'saas_admin' || !res?.user?.id) {
           throw new Error('Use a school account (Admin, Teacher, Finance, Parent, or Student) on mobile.');
         }
-        if (wsRef.current) {
+
+        step = 'reset';
+        if (typeof wsRef.current?.close === 'function') {
           wsRef.current.close();
           wsRef.current = null;
         }
         setIsOnline(true);
+        isOnlineRef.current = true;
         setSyncPausedReason('');
         setSnapshot(null);
         snapshotRef.current = null;
@@ -764,20 +812,29 @@ export function MobileCampusProvider({ children }) {
         setWsConnected(false);
         setLastWsEvent(null);
 
-        const cleanSchoolId = String(res.schoolId || '').trim().toLowerCase();
-        const scope = buildScopeKey(cleanSchoolId, res.user.id, res.user.role);
+        step = 'scope';
+        const cleanSchoolId = String(res.schoolId || res.user.schoolId || schoolId || '')
+          .trim()
+          .toLowerCase();
+        const loginUser = normalizeUserWithSchool(res.user, cleanSchoolId);
+        const scope = buildScopeKey(cleanSchoolId, loginUser.id, loginUser.role);
         tokenRef.current = res.token;
-        currentUserRef.current = res.user;
+        currentUserRef.current = loginUser;
         activeScopeKeyRef.current = scope;
+        selectedSchoolSlugRef.current = cleanSchoolId;
         setToken(res.token);
-        setCurrentUser(res.user);
+        setCurrentUser(loginUser);
         setSelectedSchoolSlug(cleanSchoolId);
         setSchoolLocked(Boolean(cleanSchoolId));
-        const matchedSchool = schools.find((s) => s.id === cleanSchoolId);
+
+        step = 'persist';
+        const matchedSchool = Array.isArray(schools)
+          ? schools.find((s) => s && s.id === cleanSchoolId)
+          : null;
         const persistOps = [
           saveSessionToken(res.token),
           saveSchoolSlug(cleanSchoolId),
-          setOfflineCache(LAST_USER_CACHE_KEY, res.user),
+          setOfflineCache(LAST_USER_CACHE_KEY, loginUser),
         ];
         if (matchedSchool) {
           setCachedSchool(matchedSchool);
@@ -788,15 +845,29 @@ export function MobileCampusProvider({ children }) {
           }
         }
         await Promise.all(persistOps);
-        await refreshOutboxState(scope);
+
+        step = 'outbox';
+        if (typeof refreshOutboxState === 'function') {
+          await refreshOutboxState(scope);
+        }
         // Replay any previously queued items for this user before refreshing live data
-        await syncPendingMutations({ skipProbe: true, manual: false });
+        step = 'sync';
+        if (typeof syncPendingMutations === 'function') {
+          await syncPendingMutations({ skipProbe: true, manual: false });
+        }
+
+        step = 'hydrate';
         await Promise.all([
           refreshWorkspace(res.token, scope),
           refreshConversations(res.token, scope),
           refreshTransport(res.token, scope),
         ]);
         return res;
+      } catch (err) {
+        if (err?.name === 'TypeError' && /not a function/i.test(String(err?.message || ''))) {
+          throw new Error(`Sign-in error (${step}): ${err.message}`);
+        }
+        throw err;
       } finally {
         setBusy(false);
       }
@@ -903,16 +974,24 @@ export function MobileCampusProvider({ children }) {
       applyOptimisticTransport,
     }) => {
       setBusy(true);
-      const scope = activeScopeKeyRef.current;
       const user = currentUserRef.current;
+      const resolvedSchoolId =
+        user?.schoolId || snapshotRef.current?.school?.id || selectedSchoolSlugRef.current || '';
+      const scope =
+        activeScopeKeyRef.current ||
+        (user?.id && resolvedSchoolId
+          ? buildScopeKey(resolvedSchoolId, user.id, user.role)
+          : '');
 
       const queueLocally = async () => {
         if (!scope || !user?.id) {
-          throw new Error('Sign in required to save changes offline.');
+          const authErr = new Error('Sign in required to save changes offline.');
+          showToast(authErr.message);
+          throw authErr;
         }
         const item = await enqueueOutboxMutation({
           scopeKey: scope,
-          schoolId: user.schoolId,
+          schoolId: resolvedSchoolId,
           userId: user.id,
           role: user.role,
           method,
@@ -936,12 +1015,18 @@ export function MobileCampusProvider({ children }) {
       };
 
       try {
+        // Queue immediately when already known to be offline (avoids 15s wait with disabled buttons)
+        if (!isOnlineRef.current) {
+          return await queueLocally();
+        }
         const res = await apiRequest(path, {
           method,
           token: tokenRef.current,
           body,
+          timeoutMs: 6000,
         });
         setIsOnline(true);
+        isOnlineRef.current = true;
         if (res?.snapshot) {
           await persistSnapshot(res.snapshot, scope);
         } else if (res?.school && res?.students) {
@@ -955,7 +1040,8 @@ export function MobileCampusProvider({ children }) {
       } catch (err) {
         if (isNetworkOfflineError(err)) {
           setIsOnline(false);
-          return queueLocally();
+          isOnlineRef.current = false;
+          return await queueLocally();
         }
         showToast(err?.message || 'Action failed. Please try again.');
         throw err;
@@ -1017,7 +1103,7 @@ export function MobileCampusProvider({ children }) {
     authenticated: Boolean(token && currentUser),
     token,
     role,
-    currentUser: snapshot?.currentUser || currentUser,
+    currentUser: normalizeUserWithSchool(snapshot?.currentUser || currentUser, activeSchoolId),
     activeSchool,
     schools,
     selectedSchoolSlug,
@@ -1240,7 +1326,7 @@ export function MobileCampusProvider({ children }) {
           return {
             ...prev,
             rollStudents: (prev.rollStudents || []).map((s) =>
-              !section || s.section === section ? { ...s, status: 'present' } : s
+              !section || !s.section || s.section === section ? { ...s, status: 'present' } : s
             ),
           };
         },
@@ -1260,9 +1346,11 @@ export function MobileCampusProvider({ children }) {
           const nextSubs = { ...(prev.rollSubmissions || {}) };
           const keys = section ? [section] : Object.keys(nextSubs);
           for (const k of keys) {
-            if (nextSubs[k]) {
-              nextSubs[k] = { ...nextSubs[k], submitted: true };
-            }
+            nextSubs[k] = {
+              ...(nextSubs[k] || {}),
+              submitted: true,
+              submittedAt: nextSubs[k]?.submittedAt || 'Pending sync',
+            };
           }
           return { ...prev, rollSubmissions: nextSubs, rollSubmitted: true };
         },
@@ -1525,11 +1613,20 @@ export function MobileCampusProvider({ children }) {
       }
     },
     sendMessage: async (conversationId, body) => {
-      const scope = activeScopeKeyRef.current;
       const user = currentUserRef.current;
+      const resolvedSchoolId =
+        user?.schoolId || snapshotRef.current?.school?.id || selectedSchoolSlugRef.current || '';
+      const scope =
+        activeScopeKeyRef.current ||
+        (user?.id && resolvedSchoolId
+          ? buildScopeKey(resolvedSchoolId, user.id, user.role)
+          : '');
       const clientMsgId = `m-${Date.now()}-${Math.floor(1000 + Math.random() * 8999)}`;
 
       const queueOfflineMsg = async () => {
+        if (!scope || !user?.id) {
+          throw new Error('Sign in required to save messages offline.');
+        }
         const queuedMsg = {
           id: clientMsgId,
           clientMsgId,
@@ -1545,7 +1642,7 @@ export function MobileCampusProvider({ children }) {
         };
         await enqueueOutboxMutation({
           scopeKey: scope,
-          schoolId: user?.schoolId,
+          schoolId: resolvedSchoolId,
           userId: user?.id,
           role: user?.role,
           method: 'POST',
@@ -1573,6 +1670,10 @@ export function MobileCampusProvider({ children }) {
         return { queuedOffline: true, message: queuedMsg };
       };
 
+      if (!isOnlineRef.current) {
+        return queueOfflineMsg();
+      }
+
       try {
         const res = await apiRequest(
           `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
@@ -1580,14 +1681,17 @@ export function MobileCampusProvider({ children }) {
             method: 'POST',
             token: tokenRef.current,
             body: { body, clientMsgId },
+            timeoutMs: 6000,
           }
         );
         setIsOnline(true);
+        isOnlineRef.current = true;
         await refreshConversations(tokenRef.current, scope);
         return res;
       } catch (err) {
         if (scope && isNetworkOfflineError(err)) {
           setIsOnline(false);
+          isOnlineRef.current = false;
           return queueOfflineMsg();
         }
         throw err;
